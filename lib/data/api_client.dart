@@ -1,0 +1,149 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../config.dart';
+import '../models.dart';
+
+/// Every network call the app makes goes through this class, so phase 2 can
+/// add authenticated calls in one place without touching any screen.
+class ApiException implements Exception {
+  ApiException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
+class ApiClient {
+  ApiClient({http.Client? httpClient, String? baseUrl})
+      : _http = httpClient ?? http.Client(),
+        _base = baseUrl ?? AppConfig.apiBase;
+
+  final http.Client _http;
+  final String _base;
+
+  static const Map<String, String> _headers = <String, String>{
+    'Accept': 'application/json',
+    'User-Agent': AppConfig.userAgent,
+  };
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final base = Uri.parse('$_base/$path');
+    if (query == null || query.isEmpty) return base;
+    return base.replace(queryParameters: <String, String>{
+      ...base.queryParameters,
+      ...query,
+    });
+  }
+
+  Future<dynamic> _getJson(String path, [Map<String, String>? query]) async {
+    final uri = _uri(path, query);
+    http.Response response;
+    try {
+      response = await _http.get(uri, headers: _headers).timeout(AppConfig.requestTimeout);
+    } on TimeoutException {
+      throw ApiException('timeout: ${uri.path}');
+    } catch (error) {
+      throw ApiException('network: ${uri.path}');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException('http ${response.statusCode}: ${uri.path}',
+          statusCode: response.statusCode);
+    }
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      throw ApiException('bad json: ${uri.path}', statusCode: response.statusCode);
+    }
+  }
+
+  /// Home bootstrap: site name, featured, series, categories, latest episodes.
+  Future<HomeData> fetchHome() async {
+    final data = await _getJson('app-home.php');
+    if (data is! Map) throw ApiException('unexpected home payload');
+    return HomeData.fromJson(asMap(data));
+  }
+
+  /// All episodes of one series (`?series_id=`), ordered by episode number.
+  Future<List<Episode>> fetchSeriesEpisodes(int seriesId) async {
+    final data = await _getJson('get-series.php', <String, String>{'series_id': '$seriesId'});
+    final payload = data is Map ? data['data'] : data;
+    final episodes = asMapList(payload).map(Episode.fromJson).toList();
+    episodes.sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+    return episodes;
+  }
+
+  /// Series plus its episodes (`?id=`, note the different parameter name).
+  Future<SeriesDetail> fetchSeriesDetail(int seriesId) async {
+    final data = await _getJson('get-series-details.php', <String, String>{'id': '$seriesId'});
+    final payload = data is Map ? data['data'] : null;
+    if (payload is! Map) throw ApiException('unexpected series payload');
+    final detail = SeriesDetail.fromJson(asMap(payload));
+    final episodes = detail.episodes..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+    return SeriesDetail(series: detail.series, episodes: episodes);
+  }
+
+  /// One episode by id.
+  Future<Episode?> fetchEpisode(int episodeId) async {
+    final data = await _getJson('get-series.php', <String, String>{'id': '$episodeId'});
+    final payload = data is Map ? data['data'] : data;
+    final list = asMapList(payload);
+    if (list.isEmpty) return null;
+    return Episode.fromJson(list.first);
+  }
+
+  Future<List<SearchResultItem>> search(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return <SearchResultItem>[];
+    final data = await _getJson('search-api.php', <String, String>{'q': trimmed});
+    final payload = data is Map ? data['results'] : data;
+    return asMapList(payload).map(SearchResultItem.fromJson).toList();
+  }
+
+  Future<List<SearchResultItem>> suggest(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return <SearchResultItem>[];
+    final data = await _getJson('search-suggest.php', <String, String>{'q': trimmed});
+    final payload = data is Map ? data['results'] : data;
+    return asMapList(payload).map(SearchResultItem.fromJson).toList();
+  }
+
+  Future<List<Ad>> fetchAds() async {
+    final data = await _getJson('get-ads.php');
+    final payload = data is Map ? data['data'] : data;
+    return asMapList(payload).map(Ad.fromJson).toList();
+  }
+
+  Future<List<String>> fetchSubcategories() async {
+    final data = await _getJson('get-subcategories.php');
+    final payload = data is Map ? data['data'] : data;
+    final out = <String>[];
+    if (payload is List) {
+      for (final item in payload) {
+        if (item is Map) {
+          final name = asString(item['name']).trim();
+          if (name.isNotEmpty) out.add(name);
+        } else {
+          final name = asString(item).trim();
+          if (name.isNotEmpty) out.add(name);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Fire-and-forget visit ping the site uses for its own counters.
+  Future<void> registerVisit() async {
+    try {
+      await _getJson('visitor-session.php');
+    } catch (_) {
+      // Analytics must never break the app.
+    }
+  }
+
+  void dispose() => _http.close();
+}
