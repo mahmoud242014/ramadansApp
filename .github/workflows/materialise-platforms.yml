@@ -1,0 +1,67 @@
+name: Materialise platform folders
+
+# One-off job. It runs the same steps the build uses to produce android/ and
+# ios/, then commits them, so the repo holds the real Flutter project tree
+# instead of regenerating the platform folders on every build.
+# Run it once from the Actions tab, then delete this file.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  materialise:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check whether the folders are already committed
+        id: guard
+        run: |
+          if [ -d android/app ] && [ -d ios/Runner.xcodeproj ]; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "android/ and ios/ are already in the tree, nothing to do."
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.guard.outputs.already == 'false'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        if: steps.guard.outputs.already == 'false'
+        with:
+          channel: stable
+          flutter-version: '3.35.7'
+          cache: true
+
+      - name: Generate the platform folders
+        if: steps.guard.outputs.already == 'false'
+        run: |
+          flutter pub get
+          flutter create --org site.ramadans --project-name ramadans_app --platforms=android,ios .
+          python3 tool/configure_platforms.py
+
+      - name: Generate brand assets
+        if: steps.guard.outputs.already == 'false'
+        run: |
+          python3 -m pip install --quiet 'pillow==11.3.0'
+          python3 tool/generate_brand_assets.py
+
+      - name: Commit the generated folders
+        if: steps.guard.outputs.already == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A android ios
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git commit -m "Add the generated android/ and ios/ platform folders"
+          git push
