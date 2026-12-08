@@ -39,13 +39,27 @@ Phase 2 (accounts, favourites, notifications, comments, tickets) plugs into `Aut
 ## Build locally
 
 ```
+# 1. materialise android/ and ios/ (they are not committed, see below)
+flutter create --org site.ramadans --project-name ramadans_app --platforms=android,ios .
+python3 tool/configure_platforms.py
+# 2. launcher icons from the site logo (needs Pillow)
+python3 tool/generate_brand_assets.py
+# 3. the usual
 flutter pub get
-python3 tool/generate_brand_assets.py   # launcher icons from the site logo (needs Pillow)
 flutter analyze
 flutter test
 flutter build apk --release
 flutter build ios --release --no-codesign
 ```
+
+### Why `android/` and `ios/` are generated
+
+Those two folders carry binary files (the Gradle wrapper jar, the iOS asset catalogue PNGs) that
+could not be pushed through the GitHub web editor when this repo was created. The build regenerates
+them from the Flutter template and `tool/configure_platforms.py` then brands them: bundle id
+`site.ramadans.app`, display name Ramadans, the INTERNET permission, the site's dark launch colour
+and the iOS media transport exception. Committing the two folders is the next step, and the
+workflow keeps working either way because `flutter create` leaves existing platform files alone.
 
 ## Builds in CI
 
