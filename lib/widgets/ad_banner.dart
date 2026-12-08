@@ -1,0 +1,73 @@
+import 'package:flutter/material.dart';
+
+import '../app.dart';
+import '../models.dart';
+
+/// The site serves its ad slots as AdSense script tags, which cannot run inside
+/// a native app. Only image ads are rendered; when a slot holds a script the
+/// widget takes no space at all instead of showing an empty box.
+class AdBanner extends StatefulWidget {
+  const AdBanner({super.key});
+
+  @override
+  State<AdBanner> createState() => _AdBannerState();
+}
+
+class _AdBannerState extends State<AdBanner> {
+  List<Ad> _ads = <Ad>[];
+  bool _requested = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_requested) return;
+    _requested = true;
+    final api = AppScope.apiOf(context);
+    api.fetchAds().then((ads) {
+      if (!mounted) return;
+      setState(() => _ads = ads);
+    }).catchError((Object _) {
+      if (!mounted) return;
+      setState(() => _ads = <Ad>[]);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    String? imageUrl;
+    for (final ad in _ads) {
+      final candidate = ad.imageUrl;
+      if (candidate != null) {
+        imageUrl = candidate;
+        break;
+      }
+    }
+    if (imageUrl == null) return const SizedBox.shrink();
+
+    final l10n = AppScope.l10nOf(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.get('ad_label'),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4),
+                ),
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.network(
+              imageUrl,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
