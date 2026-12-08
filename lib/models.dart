@@ -1,0 +1,377 @@
+/// Models for the public ramadans.site JSON API.
+///
+/// Parsing is defensive on purpose: the API mixes ints and numeric strings
+/// (for example `rating` arrives as "10.0"), and several fields are null.
+library;
+
+int asInt(dynamic value, [int fallback = 0]) {
+  if (value == null) return fallback;
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final t = value.trim();
+    if (t.isEmpty) return fallback;
+    return int.tryParse(t) ?? double.tryParse(t)?.toInt() ?? fallback;
+  }
+  return fallback;
+}
+
+double asDouble(dynamic value, [double fallback = 0]) {
+  if (value == null) return fallback;
+  if (value is double) return value;
+  if (value is num) return value.toDouble();
+  if (value is String) {
+    final t = value.trim();
+    if (t.isEmpty) return fallback;
+    return double.tryParse(t) ?? fallback;
+  }
+  return fallback;
+}
+
+String asString(dynamic value, [String fallback = '']) {
+  if (value == null) return fallback;
+  if (value is String) return value;
+  return value.toString();
+}
+
+bool asBool(dynamic value, [bool fallback = false]) {
+  if (value == null) return fallback;
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final t = value.toString().toLowerCase().trim();
+  return t == '1' || t == 'true' || t == 'yes' || t == 'active';
+}
+
+Map<String, dynamic> asMap(dynamic value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) {
+    return value.map((key, val) => MapEntry(key.toString(), val));
+  }
+  return <String, dynamic>{};
+}
+
+List<Map<String, dynamic>> asMapList(dynamic value) {
+  if (value is List) {
+    return value.whereType<Map>().map(asMap).toList();
+  }
+  return <Map<String, dynamic>>[];
+}
+
+class Category {
+  const Category({required this.id, required this.name});
+
+  final int id;
+  final String name;
+
+  factory Category.fromJson(Map<String, dynamic> json) {
+    return Category(id: asInt(json['id']), name: asString(json['name']));
+  }
+}
+
+class Series {
+  const Series({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.category,
+    required this.subCategory,
+    required this.rating,
+    required this.duration,
+    required this.episodesCount,
+    required this.poster,
+    required this.coverImage,
+    required this.views,
+    required this.featured,
+    required this.inMarquee,
+    required this.releaseYear,
+  });
+
+  final int id;
+  final String title;
+  final String description;
+  final String category;
+  final String subCategory;
+  final double rating;
+  final int duration;
+  final int episodesCount;
+  final String poster;
+  final String coverImage;
+  final int views;
+  final bool featured;
+  final bool inMarquee;
+  final int releaseYear;
+
+  String get imageUrl => coverImage.trim().isNotEmpty ? coverImage : poster;
+  String get posterUrl => poster.trim().isNotEmpty ? poster : coverImage;
+  bool get hasRating => rating > 0;
+  String get ratingLabel => hasRating ? rating.toStringAsFixed(1) : '-';
+  int get episodeTotal => episodesCount > 0 ? episodesCount : 0;
+
+  factory Series.fromJson(Map<String, dynamic> json) {
+    return Series(
+      id: asInt(json['id']),
+      title: asString(json['title']),
+      description: asString(json['description']),
+      category: asString(json['category']),
+      subCategory: asString(json['sub_category']),
+      rating: asDouble(json['rating']),
+      duration: asInt(json['duration']),
+      episodesCount: asInt(json['episodes_count']),
+      poster: asString(json['poster']),
+      coverImage: asString(json['cover_image']),
+      views: asInt(json['views']),
+      featured: asInt(json['featured']) == 1,
+      inMarquee: asInt(json['show_in_marquee']) == 1,
+      releaseYear: asInt(json['release_year']),
+    );
+  }
+}
+
+class VideoQuality {
+  const VideoQuality(this.label, this.url);
+
+  final String label;
+  final String url;
+}
+
+class Episode {
+  const Episode({
+    required this.id,
+    required this.seriesId,
+    required this.episodeNumber,
+    required this.title,
+    required this.description,
+    required this.videoUrl,
+    required this.video1080,
+    required this.video720,
+    required this.video480,
+    required this.video360,
+    required this.hlsUrl,
+    required this.thumbnail,
+    required this.duration,
+    required this.views,
+    required this.videoType,
+    required this.drmProtected,
+    required this.seriesTitle,
+    required this.seriesPoster,
+  });
+
+  final int id;
+  final int seriesId;
+  final int episodeNumber;
+  final String title;
+  final String description;
+  final String videoUrl;
+  final String video1080;
+  final String video720;
+  final String video480;
+  final String video360;
+  final String hlsUrl;
+  final String thumbnail;
+  final int duration;
+  final int views;
+  final String videoType;
+  final bool drmProtected;
+  final String seriesTitle;
+  final String seriesPoster;
+
+  bool get hasHls => hlsUrl.trim().isNotEmpty;
+
+  /// HLS when the site exposes it, otherwise the direct file.
+  String get primaryUrl => hasHls ? hlsUrl.trim() : videoUrl.trim();
+
+  bool get playable => primaryUrl.isNotEmpty;
+
+  List<VideoQuality> get qualities {
+    final seen = <String>{};
+    final out = <VideoQuality>[];
+    void add(String label, String url) {
+      final trimmed = url.trim();
+      if (trimmed.isEmpty || seen.contains(trimmed)) return;
+      seen.add(trimmed);
+      out.add(VideoQuality(label, trimmed));
+    }
+
+    add('1080p', video1080);
+    add('720p', video720);
+    add('480p', video480);
+    add('360p', video360);
+    if (out.isEmpty && videoUrl.trim().isNotEmpty) {
+      add('auto', videoUrl);
+    }
+    return out;
+  }
+
+  factory Episode.fromJson(Map<String, dynamic> json) {
+    return Episode(
+      id: asInt(json['id']),
+      seriesId: asInt(json['series_id']),
+      episodeNumber: asInt(json['episode_number']),
+      title: asString(json['title']),
+      description: asString(json['description']),
+      videoUrl: asString(json['video_url']),
+      video1080: asString(json['video_url_1080']),
+      video720: asString(json['video_url_720']),
+      video480: asString(json['video_url_480']),
+      video360: asString(json['video_url_360']),
+      hlsUrl: asString(json['hls_url']),
+      thumbnail: asString(json['thumbnail']),
+      duration: asInt(json['duration']),
+      views: asInt(json['views']),
+      videoType: asString(json['video_type']),
+      drmProtected: asInt(json['drm_protected']) == 1,
+      seriesTitle: asString(json['series_title']),
+      seriesPoster: asString(json['series_poster']),
+    );
+  }
+}
+
+class SearchResultItem {
+  const SearchResultItem({
+    required this.id,
+    required this.title,
+    required this.poster,
+    required this.category,
+    required this.rating,
+    required this.episodes,
+  });
+
+  final int id;
+  final String title;
+  final String poster;
+  final String category;
+  final double rating;
+  final int episodes;
+
+  String get ratingLabel => rating > 0 ? rating.toStringAsFixed(1) : '-';
+
+  factory SearchResultItem.fromJson(Map<String, dynamic> json) {
+    return SearchResultItem(
+      id: asInt(json['id']),
+      title: asString(json['title']),
+      poster: asString(json['poster']),
+      category: asString(json['category']),
+      rating: asDouble(json['rating']),
+      episodes: asInt(json['episodes']),
+    );
+  }
+
+  Series toSeries() {
+    return Series(
+      id: id,
+      title: title,
+      description: '',
+      category: category,
+      subCategory: '',
+      rating: rating,
+      duration: 0,
+      episodesCount: episodes,
+      poster: poster,
+      coverImage: poster,
+      views: 0,
+      featured: false,
+      inMarquee: false,
+      releaseYear: 0,
+    );
+  }
+}
+
+class Ad {
+  const Ad({
+    required this.id,
+    required this.title,
+    required this.adType,
+    required this.content,
+    required this.link,
+    required this.position,
+  });
+
+  final int id;
+  final String title;
+  final String adType;
+  final String content;
+  final String? link;
+  final String position;
+
+  bool get isScript => adType.toLowerCase() == 'script';
+
+  /// Script ads (AdSense) cannot run in a native app, so only image ads with a
+  /// usable source are rendered.
+  String? get imageUrl {
+    final match = RegExp(r'''<img[^>]+src=["']([^"']+)["']''', caseSensitive: false)
+        .firstMatch(content);
+    final found = match?.group(1)?.trim();
+    if (found != null && found.isNotEmpty) return found;
+    return null;
+  }
+
+  String? get targetUrl {
+    final direct = link?.trim() ?? '';
+    return direct.isEmpty ? null : direct;
+  }
+
+  factory Ad.fromJson(Map<String, dynamic> json) {
+    return Ad(
+      id: asInt(json['id']),
+      title: asString(json['title']),
+      adType: asString(json['ad_type']),
+      content: asString(json['content']),
+      link: json['link'] == null ? null : asString(json['link']),
+      position: asString(json['position']),
+    );
+  }
+}
+
+class SeriesDetail {
+  const SeriesDetail({required this.series, required this.episodes});
+
+  final Series? series;
+  final List<Episode> episodes;
+
+  factory SeriesDetail.fromJson(Map<String, dynamic> json) {
+    return SeriesDetail(
+      series: json['series'] is Map ? Series.fromJson(asMap(json['series'])) : null,
+      episodes: asMapList(json['episodes']).map(Episode.fromJson).toList(),
+    );
+  }
+}
+
+class HomeData {
+  const HomeData({
+    required this.siteName,
+    required this.featured,
+    required this.series,
+    required this.categories,
+    required this.latestEpisodes,
+  });
+
+  final String siteName;
+  final List<Series> featured;
+  final List<Series> series;
+  final List<Category> categories;
+  final List<Episode> latestEpisodes;
+
+  List<Series> get spotlight => series.where((item) => item.inMarquee).toList();
+
+  List<String> get categoryNames {
+    final names = categories.map((item) => item.name).toList();
+    if (names.isEmpty) {
+      final fallback = <String>{};
+      for (final item in series) {
+        if (item.category.trim().isNotEmpty) fallback.add(item.category);
+      }
+      return fallback.toList();
+    }
+    return names;
+  }
+
+  factory HomeData.fromJson(Map<String, dynamic> json) {
+    return HomeData(
+      siteName: asString(json['site_name'], 'Ramadans.site'),
+      featured: asMapList(json['featured']).map(Series.fromJson).toList(),
+      series: asMapList(json['series']).map(Series.fromJson).toList(),
+      categories: asMapList(json['categories']).map(Category.fromJson).toList(),
+      latestEpisodes: asMapList(json['latest_episodes']).map(Episode.fromJson).toList(),
+    );
+  }
+}
