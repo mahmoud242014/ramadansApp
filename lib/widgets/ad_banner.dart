@@ -7,7 +7,10 @@ import '../models.dart';
 /// a native app. Only image ads are rendered; when a slot holds a script the
 /// widget takes no space at all instead of showing an empty box.
 class AdBanner extends StatefulWidget {
-  const AdBanner({super.key});
+  const AdBanner({super.key, this.placement = 'header'});
+
+  /// Which slot this banner fills: header, player_side, player_bottom, footer.
+  final String placement;
 
   @override
   State<AdBanner> createState() => _AdBannerState();
@@ -34,14 +37,15 @@ class _AdBannerState extends State<AdBanner> {
 
   @override
   Widget build(BuildContext context) {
-    String? imageUrl;
+    Ad? chosen;
     for (final ad in _ads) {
-      final candidate = ad.imageUrl;
-      if (candidate != null) {
-        imageUrl = candidate;
+      if (ad.placement.isNotEmpty && ad.placement != widget.placement) continue;
+      if (ad.imageUrl != null) {
+        chosen = ad;
         break;
       }
     }
+    final imageUrl = chosen?.imageUrl;
     if (imageUrl == null) return const SizedBox.shrink();
 
     final l10n = AppScope.l10nOf(context);
