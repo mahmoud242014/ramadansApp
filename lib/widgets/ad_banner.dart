@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
 import '../models.dart';
@@ -47,6 +48,24 @@ class _AdBannerState extends State<AdBanner> {
     }
     final imageUrl = chosen?.imageUrl;
     if (imageUrl == null) return const SizedBox.shrink();
+    final target = chosen?.targetUrl;
+    final creative = ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.network(
+        imageUrl,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+      ),
+    );
+    // A creative without a click_url stays inert rather than pretending to be a
+    // link. With one, it opens in the phone's browser, never inside the app.
+    final tappable = target == null
+        ? creative
+        : GestureDetector(
+            onTap: () => launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication),
+            child: creative,
+          );
 
     final l10n = AppScope.l10nOf(context);
     return Padding(
@@ -61,15 +80,7 @@ class _AdBannerState extends State<AdBanner> {
                 ),
           ),
           const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.network(
-              imageUrl,
-              width: double.infinity,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stack) => const SizedBox.shrink(),
-            ),
-          ),
+          tappable,
         ],
       ),
     );
