@@ -109,7 +109,7 @@ class Series {
 
   factory Series.fromJson(Map<String, dynamic> json) {
     return Series(
-      id: asInt(json['id']),
+      id: asInt(json['id'] ?? json['series_id']),
       title: asString(json['title']),
       description: asString(json['description']),
       category: asString(json['category']),
@@ -284,6 +284,8 @@ class Ad {
     required this.content,
     required this.link,
     required this.position,
+    this.imageSource = '',
+    this.placement = '',
   });
 
   final int id;
@@ -293,11 +295,20 @@ class Ad {
   final String? link;
   final String position;
 
+  /// Direct image URL, as /api/app/ads.php serves it. Older rows only carried
+  /// an <img> tag inside [content], which [imageUrl] still handles.
+  final String imageSource;
+
+  /// One of header, player_side, player_bottom, footer, popup.
+  final String placement;
+
   bool get isScript => adType.toLowerCase() == 'script';
 
   /// Script ads (AdSense) cannot run in a native app, so only image ads with a
   /// usable source are rendered.
   String? get imageUrl {
+    final direct = imageSource.trim();
+    if (direct.isNotEmpty) return direct;
     final match = RegExp(r'''<img[^>]+src=["']([^"']+)["']''', caseSensitive: false)
         .firstMatch(content);
     final found = match?.group(1)?.trim();
@@ -316,8 +327,12 @@ class Ad {
       title: asString(json['title']),
       adType: asString(json['ad_type']),
       content: asString(json['content']),
-      link: json['link'] == null ? null : asString(json['link']),
+      link: (json['link'] ?? json['click_url']) == null
+          ? null
+          : asString(json['link'] ?? json['click_url']),
       position: asString(json['position']),
+      imageSource: asString(json['image_url']),
+      placement: asString(json['placement']),
     );
   }
 }
@@ -351,7 +366,14 @@ class HomeData {
   final List<Category> categories;
   final List<Episode> latestEpisodes;
 
-  List<Series> get spotlight => series.where((item) => item.inMarquee).toList();
+  /// Series the site marked for the marquee. The public payload currently has
+  /// none flagged, so fall back to the most watched rather than dropping the row.
+  List<Series> get spotlight {
+    final marquee = series.where((item) => item.inMarquee).toList();
+    if (marquee.isNotEmpty) return marquee;
+    final ranked = List<Series>.from(series)..sort((a, b) => b.views.compareTo(a.views));
+    return ranked.take(10).toList();
+  }
 
   List<String> get categoryNames {
     final names = categories.map((item) => item.name).toList();
@@ -372,6 +394,34 @@ class HomeData {
       series: asMapList(json['series']).map(Series.fromJson).toList(),
       categories: asMapList(json['categories']).map(Category.fromJson).toList(),
       latestEpisodes: asMapList(json['latest_episodes']).map(Episode.fromJson).toList(),
+    );
+  }
+}
+
+
+/// One page of the whole catalogue, from /api/app/series.php.
+class CataloguePage {
+  const CataloguePage({
+    required this.items,
+    required this.page,
+    required this.perPage,
+    required this.total,
+  });
+
+  final List<Series> items;
+  final int page;
+  final int perPage;
+  final int total;
+
+  bool get hasMore => page * perPage < total;
+
+  factory CataloguePage.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? asMap(json['data']) : json;
+    return CataloguePage(
+      items: asMapList(data['items']).map(Series.fromJson).toList(),
+      page: asInt(data['page'], 1),
+      perPage: asInt(data['per_page'], 20),
+      total: asInt(data['total']),
     );
   }
 }
