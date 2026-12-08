@@ -96,6 +96,21 @@ class ApiClient {
     return Episode.fromJson(list.first);
   }
 
+  /// The whole catalogue, paged and filterable (phase 1 Browse source).
+  Future<CataloguePage> fetchCatalogue({
+    String? category,
+    String? sort,
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final query = <String, String>{'page': '$page', 'per_page': '$perPage'};
+    if (category != null && category.trim().isNotEmpty) query['category'] = category.trim();
+    if (sort != null && sort.trim().isNotEmpty) query['sort'] = sort.trim();
+    final data = await _getJson('app/series.php', query);
+    if (data is! Map) throw ApiException('unexpected catalogue payload');
+    return CataloguePage.fromJson(asMap(data));
+  }
+
   Future<List<SearchResultItem>> search(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return <SearchResultItem>[];
@@ -112,10 +127,17 @@ class ApiClient {
     return asMapList(payload).map(SearchResultItem.fromJson).toList();
   }
 
+  /// Image creatives for the app. Script rows (AdSense) cannot render here, so
+  /// anything without a usable image is dropped and the slot hides itself.
   Future<List<Ad>> fetchAds() async {
-    final data = await _getJson('get-ads.php');
-    final payload = data is Map ? data['data'] : data;
-    return asMapList(payload).map(Ad.fromJson).toList();
+    final data = await _getJson('app/ads.php');
+    dynamic payload = data;
+    if (data is Map) {
+      final inner = data['data'];
+      payload = inner is Map ? (inner['items'] ?? inner) : (data['items'] ?? inner);
+    }
+    final ads = asMapList(payload).map(Ad.fromJson).toList();
+    return ads.where((ad) => ad.imageUrl != null).toList();
   }
 
   Future<List<String>> fetchSubcategories() async {
