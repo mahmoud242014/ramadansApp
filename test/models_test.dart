@@ -90,4 +90,93 @@ void main() {
     expect(const L10n('en').get('nav_home'), 'Home');
     expect(const L10n('en').get('missing_key'), 'missing_key');
   });
+
+  test('catalogue page parses series.php and knows when more pages exist', () {
+    final page = CataloguePage.fromJson(<String, dynamic>{
+      'success': true,
+      'data': {
+        'items': [
+          {
+            'series_id': 58,
+            'title': 'كسرة',
+            'rating': '10.0',
+            'views': 5449837,
+            'episodes_count': 31,
+            'poster': 'https://example.test/p.jpg',
+          },
+        ],
+        'page': 1,
+        'per_page': 20,
+        'total': 2968,
+      },
+    });
+
+    expect(page.items.single.id, 58);
+    expect(page.items.single.rating, 10.0);
+    expect(page.total, 2968);
+    expect(page.page, 1);
+    expect(page.hasMore, isTrue);
+  });
+
+  test('spotlight falls back to the most watched when the marquee is empty', () {
+    final home = HomeData.fromJson(<String, dynamic>{
+      'site_name': 'Ramadans.site',
+      'featured': const <dynamic>[],
+      'categories': const <dynamic>[],
+      'latest_episodes': const <dynamic>[],
+      'series': <dynamic>[
+        {'id': 1, 'title': 'a', 'views': 100, 'show_in_marquee': 0},
+        {'id': 2, 'title': 'b', 'views': 900, 'show_in_marquee': 0},
+        {'id': 3, 'title': 'c', 'views': 500, 'show_in_marquee': 0},
+      ],
+    });
+
+    expect(home.spotlight.length, 3);
+    expect(home.spotlight.first.id, 2);
+  });
+
+  test('spotlight still prefers series the site flags for the marquee', () {
+    final home = HomeData.fromJson(<String, dynamic>{
+      'site_name': 'Ramadans.site',
+      'featured': const <dynamic>[],
+      'categories': const <dynamic>[],
+      'latest_episodes': const <dynamic>[],
+      'series': <dynamic>[
+        {'id': 1, 'title': 'a', 'views': 100, 'show_in_marquee': 0},
+        {'id': 2, 'title': 'b', 'views': 900, 'show_in_marquee': 1},
+      ],
+    });
+
+    expect(home.spotlight.length, 1);
+    expect(home.spotlight.single.id, 2);
+  });
+
+  test('image ad creatives from ads.php expose an image and a click target', () {
+    final ad = Ad.fromJson(<String, dynamic>{
+      'id': 3,
+      'title': 'Banner',
+      'image_url': 'https://example.test/a.png',
+      'click_url': 'https://example.test/offer',
+      'placement': 'header',
+      'position': 1,
+      'width': 320,
+      'height': 100,
+    });
+
+    expect(ad.imageUrl, 'https://example.test/a.png');
+    expect(ad.targetUrl, 'https://example.test/offer');
+    expect(ad.placement, 'header');
+  });
+
+  test('a script ad carries no image, so the slot hides itself', () {
+    final ad = Ad.fromJson(<String, dynamic>{
+      'id': 4,
+      'title': 'AdSense',
+      'ad_type': 'script',
+      'content': '<script async src="//pagead2.googlesyndication.com/x.js"></script>',
+    });
+
+    expect(ad.isScript, isTrue);
+    expect(ad.imageUrl, isNull);
+  });
 }
