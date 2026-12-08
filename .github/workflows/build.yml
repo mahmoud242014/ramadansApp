@@ -3,9 +3,8 @@ name: Build Ramadans app (unsigned test builds)
 # Builds an Android APK and an unsigned iOS IPA on every push to main.
 # Nothing here signs for a store, publishes, or touches the site.
 #
-# The repo holds the Dart source plus the brand and platform scripts; the
-# android/ and ios/ folders are materialised by `flutter create` because they
-# carry binary assets that cannot be committed through the GitHub web editor.
+# The android/ and ios/ folders are committed, so the build starts from the real
+# project tree. A guard step fails loudly if they ever go missing again.
 on:
   push:
     branches: [main]
@@ -31,10 +30,14 @@ jobs:
       - name: Install Pillow for the icon generator
         run: |
           python3 -m pip install --break-system-packages "pillow==11.3.0" || python3 -m pip install "pillow==11.3.0"
-      - name: Materialise the Android and iOS folders
+      - name: Check the committed platform folders are present
         run: |
-          flutter create --org site.ramadans --project-name ramadans_app --platforms=android,ios .
-          python3 tool/configure_platforms.py
+          if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
+            echo "android/ is missing from the repo"; exit 1
+          fi
+          if [ ! -f ios/Runner.xcodeproj/project.pbxproj ]; then
+            echo "ios/ is missing from the repo"; exit 1
+          fi
       - name: Generate the launcher icons from the site logo
         run: python3 tool/generate_brand_assets.py
       - run: flutter pub get
@@ -63,10 +66,14 @@ jobs:
       - name: Install Pillow for the icon generator
         run: |
           python3 -m pip install --break-system-packages "pillow==11.3.0" || python3 -m pip install "pillow==11.3.0"
-      - name: Materialise the Android and iOS folders
+      - name: Check the committed platform folders are present
         run: |
-          flutter create --org site.ramadans --project-name ramadans_app --platforms=android,ios .
-          python3 tool/configure_platforms.py
+          if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
+            echo "android/ is missing from the repo"; exit 1
+          fi
+          if [ ! -f ios/Runner.xcodeproj/project.pbxproj ]; then
+            echo "ios/ is missing from the repo"; exit 1
+          fi
       - name: Generate the launcher icons from the site logo
         run: python3 tool/generate_brand_assets.py
       - run: flutter pub get
