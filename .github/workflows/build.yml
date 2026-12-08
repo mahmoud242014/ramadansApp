@@ -1,0 +1,83 @@
+name: Build Ramadans app (unsigned test builds)
+
+# Builds an Android APK and an unsigned iOS IPA on every push to main.
+# Nothing here signs for a store, publishes, or touches the site.
+#
+# The repo holds the Dart source plus the brand and platform scripts; the
+# android/ and ios/ folders are materialised by `flutter create` because they
+# carry binary assets that cannot be committed through the GitHub web editor.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  APP_ID: site.ramadans.app
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          channel: stable
+          cache: true
+      - name: Install Pillow for the icon generator
+        run: |
+          python3 -m pip install --break-system-packages "pillow==11.3.0" || python3 -m pip install "pillow==11.3.0"
+      - name: Materialise the Android and iOS folders
+        run: |
+          flutter create --org site.ramadans --project-name ramadans_app --platforms=android,ios .
+          python3 tool/configure_platforms.py
+      - name: Generate the launcher icons from the site logo
+        run: python3 tool/generate_brand_assets.py
+      - run: flutter pub get
+      - name: Analyze
+        run: flutter analyze
+      - name: Tests
+        run: flutter test
+      - name: Build the release APK
+        run: flutter build apk --release
+      - name: Name the APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk Ramadans-release.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ramadans-android-apk
+          path: Ramadans-release.apk
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          channel: stable
+          cache: true
+      - name: Install Pillow for the icon generator
+        run: |
+          python3 -m pip install --break-system-packages "pillow==11.3.0" || python3 -m pip install "pillow==11.3.0"
+      - name: Materialise the Android and iOS folders
+        run: |
+          flutter create --org site.ramadans --project-name ramadans_app --platforms=android,ios .
+          python3 tool/configure_platforms.py
+      - name: Generate the launcher icons from the site logo
+        run: python3 tool/generate_brand_assets.py
+      - run: flutter pub get
+      - name: Build iOS without codesigning
+        run: flutter build ios --release --no-codesign
+      - name: Package the unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry Ramadans-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ramadans-ios-unsigned-ipa
+          path: Ramadans-unsigned.ipa
