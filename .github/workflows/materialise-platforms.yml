@@ -2,9 +2,6 @@ name: Finalise the platform folders
 
 # One-off. Restores the Gradle wrapper that Flutter's own .gitignore keeps out of
 # git, applies the prepared batch in a single commit, and removes itself.
-# Run once from the Actions tab. After this, build.yml builds from the committed
-# android/ and ios/ folders with no generation steps.
-
 on:
   workflow_dispatch:
 
@@ -43,6 +40,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f android/gradlew android/gradlew.bat android/gradle/wrapper/gradle-wrapper.jar
           git add -A
-          git status --short | head -20
+          echo '--- staged:'
+          git diff --cached --name-only
           git commit -m "Commit the Gradle wrapper, drop the platform generation steps, make ad creatives tappable"
           git push
