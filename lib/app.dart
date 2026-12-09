@@ -6,6 +6,7 @@ import 'l10n/l10n.dart';
 import 'screens/root_shell.dart';
 import 'state/settings.dart';
 import 'theme/app_theme.dart';
+import 'widgets/update_gate.dart';
 
 /// Holds the long-lived services so any screen can reach them without a
 /// dependency-injection package.
@@ -83,7 +84,7 @@ class _RamadansAppState extends State<RamadansApp> {
                 child: child ?? const SizedBox.shrink(),
               );
             },
-            home: const RootShell(),
+            home: UpdateGate(api: _api, child: const RootShell()),
           );
         },
       ),

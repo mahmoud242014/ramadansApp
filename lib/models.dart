@@ -425,3 +425,81 @@ class CataloguePage {
     );
   }
 }
+
+
+/// /api/app/config.php: what the app has to know before it draws anything.
+class AppConfigInfo {
+  const AppConfigInfo({
+    required this.minVersion,
+    required this.latestVersion,
+    required this.forceUpdate,
+    required this.features,
+    this.announcement,
+  });
+
+  final String minVersion;
+  final String latestVersion;
+  final bool forceUpdate;
+  final AppFeatures features;
+  final String? announcement;
+
+  /// True when [version] is older than the site's floor, or the site says
+  /// everyone must update. An empty floor never blocks anyone.
+  bool blocks(String version) {
+    if (forceUpdate) return true;
+    if (minVersion.trim().isEmpty) return false;
+    return compareVersions(version, minVersion) < 0;
+  }
+
+  factory AppConfigInfo.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? asMap(json['data']) : json;
+    return AppConfigInfo(
+      minVersion: asString(data['min_app_version']),
+      latestVersion: asString(data['latest_app_version']),
+      forceUpdate: asBool(data['force_update']),
+      features: AppFeatures.fromJson(asMap(data['features'])),
+      announcement: data['announcement'] == null ? null : asString(data['announcement']),
+    );
+  }
+}
+
+/// Which parts of phase 2 the site has switched on.
+class AppFeatures {
+  const AppFeatures({
+    this.comments = true,
+    this.tickets = true,
+    this.notifications = true,
+    this.favorites = true,
+  });
+
+  final bool comments;
+  final bool tickets;
+  final bool notifications;
+  final bool favorites;
+
+  factory AppFeatures.fromJson(Map<String, dynamic> json) => AppFeatures(
+        comments: asBool(json['comments'], true),
+        tickets: asBool(json['tickets'], true),
+        notifications: asBool(json['notifications'], true),
+        favorites: asBool(json['favorites'], true),
+      );
+}
+
+/// Compares dotted numeric versions ("1.2.3"), ignoring a build suffix such as
+/// "1.0.0 (1)". Returns <0 when [a] is older than [b].
+int compareVersions(String a, String b) {
+  List<int> parts(String value) {
+    final head = value.trim().split(RegExp(r'[\s+-]')).first;
+    return head.split('.').map((part) => int.tryParse(part.trim()) ?? 0).toList();
+  }
+
+  final left = parts(a);
+  final right = parts(b);
+  final length = left.length > right.length ? left.length : right.length;
+  for (var i = 0; i < length; i++) {
+    final l = i < left.length ? left[i] : 0;
+    final r = i < right.length ? right[i] : 0;
+    if (l != r) return l < r ? -1 : 1;
+  }
+  return 0;
+}

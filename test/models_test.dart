@@ -179,4 +179,61 @@ void main() {
     expect(ad.isScript, isTrue);
     expect(ad.imageUrl, isNull);
   });
+
+  test('versions compare numerically, build suffix ignored', () {
+    expect(compareVersions('1.0.0', '1.0.0 (1)'), 0);
+    expect(compareVersions('1.0.0', '1.0.1'), -1);
+    expect(compareVersions('1.10.0', '1.9.9'), 1);
+    expect(compareVersions('2.0', '1.99.99'), 1);
+  });
+
+  test('config blocks only when the build is below the floor or forced', () {
+    const open = AppConfigInfo(
+      minVersion: '1.0.0',
+      latestVersion: '1.1.0',
+      forceUpdate: false,
+      features: AppFeatures(),
+    );
+    expect(open.blocks('1.0.0 (1)'), isFalse);
+    expect(open.blocks('0.9.9'), isTrue);
+
+    const forced = AppConfigInfo(
+      minVersion: '1.0.0',
+      latestVersion: '1.1.0',
+      forceUpdate: true,
+      features: AppFeatures(),
+    );
+    expect(forced.blocks('1.0.0 (1)'), isTrue);
+
+    const noFloor = AppConfigInfo(
+      minVersion: '',
+      latestVersion: '',
+      forceUpdate: false,
+      features: AppFeatures(),
+    );
+    expect(noFloor.blocks('0.0.1'), isFalse);
+  });
+
+  test('config parses the live shape', () {
+    final config = AppConfigInfo.fromJson(<String, dynamic>{
+      'success': true,
+      'data': <String, dynamic>{
+        'min_app_version': '1.0.0',
+        'latest_app_version': '1.0.0',
+        'force_update': false,
+        'features': <String, dynamic>{
+          'comments': true,
+          'tickets': true,
+          'notifications': true,
+          'favorites': true,
+        },
+        'announcement': null,
+      },
+    });
+
+    expect(config.minVersion, '1.0.0');
+    expect(config.forceUpdate, isFalse);
+    expect(config.features.comments, isTrue);
+    expect(config.announcement, isNull);
+  });
 }

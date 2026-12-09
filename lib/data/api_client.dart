@@ -109,6 +109,13 @@ class ApiClient {
     return ApiResponse(response.statusCode, decoded);
   }
 
+  /// The site's app config: version floor, force-update flag, feature switches.
+  Future<AppConfigInfo> fetchAppConfig() async {
+    final data = await _getJson('app/config.php');
+    if (data is! Map) throw ApiException('unexpected config payload');
+    return AppConfigInfo.fromJson(asMap(data));
+  }
+
   /// Home bootstrap: site name, featured, series, categories, latest episodes.
   Future<HomeData> fetchHome() async {
     final data = await _getJson('app-home.php');

@@ -86,6 +86,12 @@ class L10n {
     'settings_copied': {'ar': 'تم نسخ رابط الموقع', 'en': 'Site link copied'},
     'action_retry': {'ar': 'إعادة المحاولة', 'en': 'Retry'},
     'action_close': {'ar': 'إغلاق', 'en': 'Close'},
+    'update_required_title': {'ar': 'تحديث مطلوب', 'en': 'Update required'},
+    'update_required_body': {
+      'ar': 'هذه النسخة لم تعد مدعومة. حدّث التطبيق للمتابعة.',
+      'en': 'This build is no longer supported. Update the app to continue.',
+    },
+    'update_action': {'ar': 'تحديث الآن', 'en': 'Update now'},
     'error_title': {'ar': 'تعذر تحميل البيانات', 'en': 'Could not load the data'},
     'error_generic': {'ar': 'حدث خطأ أثناء الاتصال بالموقع', 'en': 'Something went wrong talking to the site'},
     'error_offline': {'ar': 'تحقق من اتصالك بالإنترنت ثم أعد المحاولة', 'en': 'Check your connection and try again'},
