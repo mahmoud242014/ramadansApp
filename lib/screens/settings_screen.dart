@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../config.dart';
+import '../data/auth.dart';
+import 'favorites_screen.dart';
+import 'sign_in_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -20,18 +23,44 @@ class SettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 28),
         children: [
           _Header(title: l10n.get('settings_account')),
-          ListTile(
-            leading: const Icon(Icons.person_outline_rounded),
-            title: Text(l10n.get('settings_sign_in')),
-            subtitle: Text(
-              auth.isAvailable
-                  ? l10n.get('settings_sign_in')
-                  : l10n.get('settings_sign_in_soon'),
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(l10n.get('settings_sign_in_soon'))),
+          ValueListenableBuilder<AuthSession?>(
+            valueListenable: auth.session,
+            builder: (context, session, _) {
+              if (session == null) {
+                return ListTile(
+                  leading: const Icon(Icons.person_outline_rounded),
+                  title: Text(l10n.get('settings_sign_in')),
+                  subtitle: Text(
+                    auth.isAvailable
+                        ? l10n.get('settings_sign_in_hint')
+                        : l10n.get('settings_sign_in_soon'),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push<bool>(
+                    MaterialPageRoute(builder: (_) => const SignInScreen()),
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.person_rounded),
+                    title: Text(session.displayName ?? session.phone),
+                    subtitle: Text(session.phone),
+                    trailing: TextButton(
+                      onPressed: auth.logout,
+                      child: Text(l10n.get('settings_sign_out')),
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.favorite_border_rounded),
+                    title: Text(l10n.get('settings_my_list')),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const FavoritesScreen()),
+                    ),
+                  ),
+                ],
               );
             },
           ),

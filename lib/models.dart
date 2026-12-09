@@ -604,3 +604,74 @@ DateTime? parseTimestamp(dynamic value) {
   if (text.isEmpty) return null;
   return DateTime.tryParse(text.replaceFirst(' ', 'T'));
 }
+
+
+/// One saved series. Favourites are series-level only; the site has no episode
+/// favourites.
+class FavoriteItem {
+  const FavoriteItem({
+    required this.seriesId,
+    required this.title,
+    required this.poster,
+    required this.rating,
+    required this.year,
+    required this.category,
+    required this.episodesCount,
+    this.lastEpisodeId,
+    this.lastEpisodeNumber,
+    this.addedAt,
+  });
+
+  final int seriesId;
+  final String title;
+  final String poster;
+  final double rating;
+  final String year;
+  final String category;
+  final int episodesCount;
+  final int? lastEpisodeId;
+  final int? lastEpisodeNumber;
+  final DateTime? addedAt;
+
+  /// Enough of a [Series] to open the series screen from the list.
+  Series toSeries() => Series.fromJson(<String, dynamic>{
+        'id': seriesId,
+        'title': title,
+        'poster': poster,
+        'rating': rating,
+        'release_year': year,
+        'category': category,
+        'episodes_count': episodesCount,
+      });
+
+  factory FavoriteItem.fromJson(Map<String, dynamic> json) {
+    final last = json['last_episode'] is Map ? asMap(json['last_episode']) : <String, dynamic>{};
+    return FavoriteItem(
+      seriesId: asInt(json['series_id'] ?? json['id']),
+      title: asString(json['title']),
+      poster: asString(json['poster']),
+      rating: asDouble(json['rating']),
+      year: asString(json['year']),
+      category: asString(json['category']),
+      episodesCount: asInt(json['episodes_count']),
+      lastEpisodeId: last['id'] == null ? null : asInt(last['id']),
+      lastEpisodeNumber: last['episode_number'] == null ? null : asInt(last['episode_number']),
+      addedAt: parseTimestamp(json['added_at']),
+    );
+  }
+}
+
+class FavoritesPage {
+  const FavoritesPage({required this.items, required this.total});
+
+  final List<FavoriteItem> items;
+  final int total;
+
+  factory FavoritesPage.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? asMap(json['data']) : json;
+    return FavoritesPage(
+      items: asMapList(data['items']).map(FavoriteItem.fromJson).toList(),
+      total: asInt(data['total']),
+    );
+  }
+}

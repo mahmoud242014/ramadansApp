@@ -226,6 +226,86 @@ class ApiClient {
     );
   }
 
+  /// DELETE and PATCH with a JSON body, for the endpoints that use them.
+  Future<ApiResponse> _sendWith(
+    String method,
+    String path,
+    Map<String, dynamic> payload, {
+    String? token,
+  }) async {
+    final uri = _uri(path);
+    http.Response response;
+    final headers = <String, String>{
+      ..._headers,
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+    final body = jsonEncode(payload);
+    try {
+      response = await (method == 'DELETE'
+              ? _http.delete(uri, headers: headers, body: body)
+              : _http.patch(uri, headers: headers, body: body))
+          .timeout(AppConfig.requestTimeout);
+    } on TimeoutException {
+      throw ApiException('timeout: ${uri.path}');
+    } catch (_) {
+      throw ApiException('network: ${uri.path}');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      decoded = null;
+    }
+    return ApiResponse(response.statusCode, decoded);
+  }
+
+  Future<ApiResponse> deleteJson(String path, Map<String, dynamic> payload, {String? token}) =>
+      _sendWith('DELETE', path, payload, token: token);
+
+  Future<ApiResponse> patchJson(String path, Map<String, dynamic> payload, {String? token}) =>
+      _sendWith('PATCH', path, payload, token: token);
+
+  /// The visitor's saved series. Every call needs a token.
+  Future<FavoritesPage> fetchFavorites({required String token}) async {
+    final data = await _getJson('app/favorites.php', null, token);
+    if (data is! Map) throw ApiException('unexpected favorites payload');
+    return FavoritesPage.fromJson(asMap(data));
+  }
+
+  /// Saves a series. The site answers "added" or "already_favorite".
+  Future<String> addFavorite({required String token, required int seriesId}) async {
+    final response = await postJson(
+      'app/favorites.php',
+      <String, dynamic>{'series_id': seriesId},
+      token: token,
+    );
+    return _favoriteStatus(response, 'added');
+  }
+
+  /// Removes a series. The site answers "removed" or "not_favorite".
+  Future<String> removeFavorite({required String token, required int seriesId}) async {
+    final response = await deleteJson(
+      'app/favorites.php',
+      <String, dynamic>{'series_id': seriesId},
+      token: token,
+    );
+    return _favoriteStatus(response, 'removed');
+  }
+
+  String _favoriteStatus(ApiResponse response, String fallback) {
+    final body = response.map;
+    if (response.isOk && body['success'] != false) {
+      final status = asString(body['status']);
+      return status.isEmpty ? fallback : status;
+    }
+    final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+    throw ApiException(
+      asString(error['message'], asString(body['message'], 'favorites request failed')),
+      statusCode: response.statusCode,
+    );
+  }
+
   /// The site's app config: version floor, force-update flag, feature switches.
   Future<AppConfigInfo> fetchAppConfig() async {
     final data = await _getJson('app/config.php');

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../l10n/l10n.dart';
 import '../models.dart';
+import '../widgets/favorite_button.dart';
 import '../widgets/app_image.dart';
 import '../widgets/comments_section.dart';
 import '../widgets/state_views.dart';
@@ -55,6 +56,10 @@ class _SeriesScreenState extends State<SeriesScreen> {
             slivers: [
               SliverAppBar(
                 pinned: true,
+                actions: <Widget>[
+                  FavoriteButton(seriesId: series.id, color: Colors.white),
+                  const SizedBox(width: 4),
+                ],
                 expandedHeight: 300,
                 backgroundColor: scheme.surface,
                 flexibleSpace: FlexibleSpaceBar(
