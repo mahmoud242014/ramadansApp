@@ -8,6 +8,10 @@ name: Build Ramadans app (unsigned test builds)
 on:
   push:
     branches: [main]
+    # Workflow-file pushes are the batch payload refreshes; they carry no app
+    # code, so they should not spend a build.
+    paths-ignore:
+      - '.github/**'
   workflow_dispatch:
 
 env:
