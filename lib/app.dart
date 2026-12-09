@@ -5,6 +5,7 @@ import 'data/auth.dart';
 import 'theme/brand.dart';
 import 'data/playback.dart';
 import 'data/visitor_api.dart';
+import 'data/watch_history.dart';
 import 'playback/playback_service.dart';
 import 'l10n/l10n.dart';
 import 'screens/root_shell.dart';
@@ -21,6 +22,7 @@ class AppScope extends InheritedNotifier<SettingsController> {
     required this.auth,
     required this.visitor,
     required this.playback,
+    required this.history,
     required super.child,
   }) : super(notifier: settings);
 
@@ -30,6 +32,9 @@ class AppScope extends InheritedNotifier<SettingsController> {
 
   /// The one player the app has; it outlives any screen.
   final PlaybackService playback;
+
+  /// Progress from the site and the device cache, in one place.
+  final WatchHistoryService history;
 
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
@@ -46,6 +51,8 @@ class AppScope extends InheritedNotifier<SettingsController> {
   static VisitorApi visitorOf(BuildContext context) => of(context).visitor;
 
   static PlaybackService playbackOf(BuildContext context) => of(context).playback;
+
+  static WatchHistoryService historyOf(BuildContext context) => of(context).history;
 }
 
 class RamadansApp extends StatefulWidget {
@@ -65,12 +72,15 @@ class _RamadansAppState extends State<RamadansApp> {
   late final HttpAuthService _auth = HttpAuthService(_api);
   late final VisitorApi _visitor = VisitorApi(_api);
   late final PlaybackService _playback = widget.playback ?? PlaybackService(PlaybackApi(_api));
+  late final WatchHistoryService _history = WatchHistoryService(_api, _auth);
 
   @override
   void initState() {
     super.initState();
     _settings.load();
     _auth.restore();
+    _playback.positionReporter = _history.report;
+    _playback.positionResolver = (int episodeId) async => _history.positionFor(episodeId);
     _api.registerVisit();
   }
 
@@ -90,6 +100,7 @@ class _RamadansAppState extends State<RamadansApp> {
       auth: _auth,
       visitor: _visitor,
       playback: _playback,
+      history: _history,
       child: AnimatedBuilder(
         animation: _settings,
         builder: (context, _) {

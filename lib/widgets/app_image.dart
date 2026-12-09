@@ -10,6 +10,7 @@ class AppImage extends StatelessWidget {
     this.height,
     this.fit = BoxFit.cover,
     this.radius = BorderRadius.zero,
+    this.alignment = Alignment.center,
   });
 
   final String url;
@@ -17,6 +18,11 @@ class AppImage extends StatelessWidget {
   final double? height;
   final BoxFit fit;
   final BorderRadius radius;
+  final Alignment alignment;
+
+  /// Screenshot tests run without a network, so the harness paints a
+  /// deterministic block instead of a real poster. Null in the running app.
+  static Widget Function(String url)? debugArtworkBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -33,17 +39,24 @@ class AppImage extends StatelessWidget {
       ),
     );
 
-    if (url.trim().isEmpty) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) {
       return ClipRRect(borderRadius: radius, child: placeholder);
+    }
+
+    final harness = debugArtworkBuilder;
+    if (harness != null) {
+      return ClipRRect(borderRadius: radius, child: harness(trimmed));
     }
 
     return ClipRRect(
       borderRadius: radius,
       child: Image.network(
-        url.trim(),
+        trimmed,
         width: width,
         height: height,
         fit: fit,
+        alignment: alignment,
         loadingBuilder: (context, child, progress) {
           if (progress == null) return child;
           return SizedBox(width: width, height: height, child: placeholder);
