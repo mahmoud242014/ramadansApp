@@ -69,6 +69,8 @@ class AuthResult {
     this.code,
     this.failure = AuthFailure.none,
     this.retryAfter,
+    this.expiresIn,
+    this.channel,
     this.unavailable = false,
   });
 
@@ -80,6 +82,10 @@ class AuthResult {
     AuthFailure failure = AuthFailure.server,
     Duration? retryAfter,
   }) : this._(error: error, code: code, failure: failure, retryAfter: retryAfter);
+
+  /// The site accepted a PIN request and sent a code. Not a session yet.
+  const AuthResult.codeSent({Duration? expiresIn, String? channel})
+      : this._(code: codeSentCode, expiresIn: expiresIn, channel: channel);
 
   const AuthResult.notAvailable(String reason)
       : this._(error: reason, failure: AuthFailure.unavailable, unavailable: true);
@@ -95,6 +101,14 @@ class AuthResult {
   /// Set when [failure] is [AuthFailure.rateLimited].
   final Duration? retryAfter;
 
+  /// How long the code the site just sent stays valid.
+  final Duration? expiresIn;
+
+  /// How the code was delivered, when the site says.
+  final String? channel;
+
+  static const String codeSentCode = 'CODE_SENT';
+
   final bool unavailable;
 
   bool get isSuccess => session != null;
@@ -104,6 +118,8 @@ class AuthResult {
   bool get isExpired => failure == AuthFailure.expired;
 
   bool get isRateLimited => failure == AuthFailure.rateLimited;
+
+  bool get isCodeSent => code == codeSentCode;
 
   @override
   String toString() => isSuccess ? 'AuthResult.success' : 'AuthResult.failure($failure, $code)';
@@ -140,8 +156,36 @@ abstract class AuthService {
 /// Talks to POST /api/app/auth.php. Every call is one JSON body with an
 /// `action`, and the token travels in the Authorization header, which is what
 /// the live endpoint reads (a token in the body is ignored).
+/// Splits a phone number the way the site stores it: a national number plus a
+/// country code, e.g. "+201146948989" -> ("+20", "1146948989").
+({String countryCode, String national}) splitPhone(String input) {
+  final trimmed = input.trim();
+  final digits = trimmed.replaceAll(RegExp(r'[^0-9+]'), '');
+  const known = <String>['+20', '+966', '+971', '+965', '+974', '+973', '+968', '+962', '+961', '+964', '+212', '+213', '+216', '+249', '+1', '+44'];
+  if (digits.startsWith('+')) {
+    for (final code in known) {
+      if (digits.startsWith(code)) {
+        return (countryCode: code, national: digits.substring(code.length));
+      }
+    }
+    return (countryCode: '+20', national: digits.replaceFirst('+', ''));
+  }
+  if (digits.startsWith('00')) {
+    return splitPhone('+${digits.substring(2)}');
+  }
+  // A local number written the way people write it: 01xxxxxxxxx.
+  final local = digits.startsWith('0') ? digits.substring(1) : digits;
+  return (countryCode: '+20', national: local);
+}
+
 class HttpAuthService implements AuthService {
   HttpAuthService(this._api);
+
+  /// The PIN reset flow lives on /api/visitor.php, form-encoded, not on the
+  /// JSON auth endpoint. Confirmed against the live site.
+  static const String _visitorPath = 'visitor.php';
+  static const String _requestPinAction = 'request_pin_reset_otp';
+  static const String _verifyPinAction = 'verify_pin_reset_otp_and_set_new_pin';
 
   static const String _tokenKey = 'auth.token';
   static const String _phoneKey = 'auth.phone';
@@ -178,20 +222,88 @@ class HttpAuthService implements AuthService {
   }
 
   @override
-  Future<AuthResult> requestPin(String phone) =>
-      _send('request_pin', <String, dynamic>{'phone': phone.trim()});
+  Future<AuthResult> requestPin(String phone) {
+    final parts = splitPhone(phone);
+    return _sendVisitor(
+      _requestPinAction,
+      <String, String>{
+        'phone_number': parts.national,
+        'country_code': parts.countryCode,
+      },
+      onSuccess: (body) {
+        final seconds = body['expires_in'];
+        return AuthResult.codeSent(
+          expiresIn: seconds is num ? Duration(seconds: seconds.toInt()) : null,
+          channel: body['channel'] == null ? null : asString(body['channel']),
+        );
+      },
+    );
+  }
 
   @override
   Future<AuthResult> verifyPin({
     required String phone,
     required String code,
     required String newPin,
-  }) =>
-      _send('verify_pin', <String, dynamic>{
-        'phone': phone.trim(),
-        'code': code.trim(),
-        'new_pin': newPin,
-      });
+  }) {
+    final parts = splitPhone(phone);
+    return _sendVisitor(
+      _verifyPinAction,
+      <String, String>{
+        'phone_number': parts.national,
+        'country_code': parts.countryCode,
+        'otp_code': code.trim(),
+        'new_pin': newPin.trim(),
+      },
+    );
+  }
+
+  /// The reset flow answers with a top-level success flag and a message rather
+  /// than the auth endpoint's error object, and it logs the visitor in, so a
+  /// completed reset hands back a device token to carry on with.
+  Future<AuthResult> _sendVisitor(
+    String action,
+    Map<String, String> fields, {
+    AuthResult Function(Map<String, dynamic> body)? onSuccess,
+  }) async {
+    ApiResponse response;
+    try {
+      response = await _api.postForm(
+        _visitorPath,
+        fields,
+        query: <String, String>{'action': action},
+      );
+    } on ApiException catch (error) {
+      return AuthResult.failure('$error', failure: AuthFailure.network);
+    }
+
+    final body = response.map;
+    if (body['success'] == true) {
+      final token = _pick(body, const <String>['device_token', 'token']);
+      if (token != null) {
+        final session = AuthSession(
+          token: token,
+          phone: _pick(body, const <String>['phone', 'phone_number']) ?? fields['phone_number'] ?? '',
+          displayName: _pick(body, const <String>['name', 'display_name']),
+        );
+        await _remember(session);
+        return AuthResult.success(session);
+      }
+      if (onSuccess != null) return onSuccess(body);
+      return const AuthResult.failure('ok', failure: AuthFailure.none);
+    }
+
+    final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+    final code = asString(error['code']);
+    final message = asString(body['message'], asString(error['message'], 'request failed'));
+    final retry = _retryAfter(error['retry_after'] ?? body['retry_after']);
+    return AuthResult.failure(
+      message,
+      code: code.isEmpty ? null : code,
+      failure: response.statusCode == 429 ? AuthFailure.rateLimited : AuthFailure.request,
+      retryAfter: retry,
+    );
+  }
 
   @override
   Future<AuthResult> login({required String phone, required String pin}) async {

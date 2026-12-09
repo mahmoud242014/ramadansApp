@@ -116,11 +116,8 @@ void main() {
     final api = clientReturning(
       <String, dynamic>{
         'success': false,
-        'error': <String, dynamic>{
-          'code': 'PIN_ATTEMPTS',
-          'message': 'too many attempts',
-          'retry_after': 754,
-        },
+        'message': 'too many attempts',
+        'retry_after': 754,
       },
       status: 429,
       onRequest: (_) => calls++,
@@ -150,19 +147,66 @@ void main() {
     expect(result.isExpired, isFalse);
   });
 
-  test('requesting a PIN for an unknown number is a request failure', () async {
+  test('the PIN reset flow is a form post to visitor.php, not JSON to auth.php', () async {
+    late http.Request seen;
     final api = clientReturning(
-      <String, dynamic>{
-        'success': false,
-        'error': <String, dynamic>{'code': 'PIN_RESET_FAILED', 'message': 'number not registered'},
-      },
-      status: 400,
+      <String, dynamic>{'success': true, 'expires_in': 900, 'channel': 'sms'},
+      onRequest: (request) => seen = request,
     );
     final auth = HttpAuthService(api);
 
-    final result = await auth.requestPin('201000000000');
+    final result = await auth.requestPin('+201146948989');
+
+    expect(result.isCodeSent, isTrue);
+    expect(result.expiresIn, const Duration(seconds: 900));
+    expect(seen.url.path, '/api/visitor.php');
+    expect(seen.url.queryParameters['action'], 'request_pin_reset_otp');
+    expect(seen.headers['Content-Type'], contains('application/x-www-form-urlencoded'));
+    expect(seen.bodyFields['phone_number'], '1146948989');
+    expect(seen.bodyFields['country_code'], '+20');
+  });
+
+  test('a failed PIN request reports the site message as a request failure', () async {
+    final api = clientReturning(
+      <String, dynamic>{'success': false, 'message': 'number not registered'},
+    );
+    final auth = HttpAuthService(api);
+
+    final result = await auth.requestPin('+201146948989');
 
     expect(result.failure, AuthFailure.request);
-    expect(result.code, AuthErrorCode.pinResetFailed);
+    expect(result.error, 'number not registered');
+  });
+
+  test('a completed reset signs the visitor in with the device token', () async {
+    late http.Request seen;
+    final api = clientReturning(
+      <String, dynamic>{
+        'success': true,
+        'device_token': 'a' * 64,
+        'phone_number': '1146948989',
+      },
+      onRequest: (request) => seen = request,
+    );
+    final auth = HttpAuthService(api);
+
+    final result = await auth.verifyPin(phone: '+201146948989', code: '0042', newPin: '1234');
+
+    expect(result.isSuccess, isTrue);
+    expect(result.session!.token, 'a' * 64);
+    expect(auth.session.value, isNotNull);
+    expect(seen.url.queryParameters['action'], 'verify_pin_reset_otp_and_set_new_pin');
+    expect(seen.bodyFields['otp_code'], '0042', reason: 'leading zeros must survive');
+    expect(seen.bodyFields['new_pin'], '1234');
+    expect(seen.bodyFields['country_code'], '+20');
+  });
+
+  test('phone numbers split the way the site stores them', () {
+    expect(splitPhone('+201146948989').countryCode, '+20');
+    expect(splitPhone('+201146948989').national, '1146948989');
+    expect(splitPhone('01146948989').countryCode, '+20');
+    expect(splitPhone('01146948989').national, '1146948989');
+    expect(splitPhone('+966501234567').countryCode, '+966');
+    expect(splitPhone('+966501234567').national, '501234567');
   });
 }

@@ -109,6 +109,42 @@ class ApiClient {
     return ApiResponse(response.statusCode, decoded);
   }
 
+  /// POST a form body. /api/visitor.php reads $_POST only, so a JSON body
+  /// arrives empty there and every field looks missing.
+  Future<ApiResponse> postForm(
+    String path,
+    Map<String, String> fields, {
+    Map<String, String>? query,
+    String? token,
+  }) async {
+    final uri = _uri(path, query);
+    http.Response response;
+    try {
+      response = await _http
+          .post(
+            uri,
+            headers: <String, String>{
+              ..._headers,
+              'Content-Type': 'application/x-www-form-urlencoded',
+              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+            },
+            body: fields,
+          )
+          .timeout(AppConfig.requestTimeout);
+    } on TimeoutException {
+      throw ApiException('timeout: ${uri.path}');
+    } catch (_) {
+      throw ApiException('network: ${uri.path}');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      decoded = null;
+    }
+    return ApiResponse(response.statusCode, decoded);
+  }
+
   /// The site's app config: version floor, force-update flag, feature switches.
   Future<AppConfigInfo> fetchAppConfig() async {
     final data = await _getJson('app/config.php');
