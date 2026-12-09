@@ -503,3 +503,104 @@ int compareVersions(String a, String b) {
   }
   return 0;
 }
+
+
+/// One comment on a series or an episode.
+///
+/// The site's comments table is still empty, so nothing has confirmed the field
+/// names in the wild; the parser reads the documented names and the obvious
+/// alternatives rather than failing on a comment it could show.
+class Comment {
+  const Comment({
+    required this.id,
+    required this.author,
+    required this.body,
+    this.createdAt,
+    this.likes = 0,
+    this.isReply = false,
+    this.isMine = false,
+    this.avatarUrl = '',
+    this.pending = false,
+  });
+
+  final int id;
+  final String author;
+  final String body;
+  final DateTime? createdAt;
+  final int likes;
+  final bool isReply;
+
+  /// The site says this comment belongs to the signed-in visitor.
+  final bool isMine;
+
+  /// Absolute avatar URL; empty when the visitor has none.
+  final String avatarUrl;
+
+  /// Posted but waiting for moderation, so it is not live for anyone else yet.
+  final bool pending;
+
+  factory Comment.fromJson(Map<String, dynamic> json) {
+    final user = json['user'] is Map ? asMap(json['user']) : <String, dynamic>{};
+    return Comment(
+      id: asInt(json['id'] ?? json['comment_id']),
+      author: asString(
+        json['user_name'] ?? json['author'] ?? json['name'] ?? user['name'] ?? user['display_name'],
+      ),
+      body: asString(json['text'] ?? json['body'] ?? json['comment'] ?? json['content']),
+      createdAt: parseTimestamp(json['created_at'] ?? json['date'] ?? json['created']),
+      likes: asInt(json['likes'] ?? json['likes_count'] ?? json['like_count']),
+      isReply: asInt(json['parent_id'] ?? json['reply_to']) > 0,
+      isMine: asBool(json['is_mine']),
+      avatarUrl: asString(json['user_avatar']),
+      pending: asBool(json['pending']),
+    );
+  }
+}
+
+/// A page of comments, from /api/app/comments.php?action=list.
+class CommentsPage {
+  const CommentsPage({
+    required this.comments,
+    required this.total,
+    required this.page,
+    required this.perPage,
+    required this.hidden,
+    this.nextAfterId,
+  });
+
+  final List<Comment> comments;
+  final int total;
+  final int page;
+  final int perPage;
+
+  /// The site pages with a cursor; null means this is the last page.
+  final int? nextAfterId;
+
+  /// The site hides comments for some series; the list is then empty on purpose.
+  final bool hidden;
+
+  bool get hasMore => nextAfterId != null;
+
+  factory CommentsPage.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? asMap(json['data']) : json;
+    return CommentsPage(
+      comments: asMapList(data['comments']).map(Comment.fromJson).toList(),
+      total: asInt(data['total']),
+      page: asInt(data['page'], 1),
+      perPage: asInt(data['per_page'], 30),
+      hidden: asBool(data['hidden']),
+      nextAfterId: data['next_after_id'] == null ? null : asInt(data['next_after_id']),
+    );
+  }
+}
+
+/// Parses the date shapes the site uses, returning null when it cannot.
+DateTime? parseTimestamp(dynamic value) {
+  if (value == null) return null;
+  if (value is int) {
+    return DateTime.fromMillisecondsSinceEpoch(value > 100000000000 ? value : value * 1000);
+  }
+  final text = asString(value).trim();
+  if (text.isEmpty) return null;
+  return DateTime.tryParse(text.replaceFirst(' ', 'T'));
+}

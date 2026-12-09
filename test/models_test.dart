@@ -236,4 +236,47 @@ void main() {
     expect(config.features.comments, isTrue);
     expect(config.announcement, isNull);
   });
+
+  test('comments parse the live envelope, including an empty list', () {
+    final empty = CommentsPage.fromJson(<String, dynamic>{
+      'success': true,
+      'data': <String, dynamic>{
+        'hidden': false,
+        'comments': <dynamic>[],
+        'total': 0,
+        'page': 1,
+        'per_page': 30,
+        'next_after_id': null,
+      },
+    });
+    expect(empty.comments, isEmpty);
+    expect(empty.total, 0);
+    expect(empty.hidden, isFalse);
+    expect(empty.hasMore, isFalse);
+
+    final page = CommentsPage.fromJson(<String, dynamic>{
+      'success': true,
+      'data': <String, dynamic>{
+        'hidden': false,
+        'comments': <dynamic>[
+          {
+            'id': 7,
+            'author': 'محمود',
+            'body': 'حلقة رائعة',
+            'created_at': '2026-12-01 21:30:00',
+            'likes': 3,
+          },
+        ],
+        'total': 1,
+        'page': 1,
+        'per_page': 30,
+        'next_after_id': 7,
+      },
+    });
+    expect(page.comments.single.author, 'محمود');
+    expect(page.comments.single.body, 'حلقة رائعة');
+    expect(page.comments.single.createdAt?.year, 2026);
+    expect(page.hasMore, isTrue);
+    expect(page.nextAfterId, 7);
+  });
 }

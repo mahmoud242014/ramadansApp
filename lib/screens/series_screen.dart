@@ -4,6 +4,7 @@ import '../app.dart';
 import '../l10n/l10n.dart';
 import '../models.dart';
 import '../widgets/app_image.dart';
+import '../widgets/comments_section.dart';
 import '../widgets/state_views.dart';
 import 'watch_screen.dart';
 
@@ -212,6 +213,9 @@ class _SeriesScreenState extends State<SeriesScreen> {
                     ),
                   ),
                 ),
+              SliverToBoxAdapter(
+                child: CommentsSection(seriesId: widget.series.id),
+              ),
             ],
           );
         },

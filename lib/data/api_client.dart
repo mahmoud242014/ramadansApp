@@ -53,11 +53,23 @@ class ApiClient {
     });
   }
 
-  Future<dynamic> _getJson(String path, [Map<String, String>? query]) async {
+  Future<dynamic> _getJson(
+    String path, [
+    Map<String, String>? query,
+    String? token,
+  ]) async {
     final uri = _uri(path, query);
     http.Response response;
     try {
-      response = await _http.get(uri, headers: _headers).timeout(AppConfig.requestTimeout);
+      response = await _http
+          .get(
+            uri,
+            headers: <String, String>{
+              ..._headers,
+              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(AppConfig.requestTimeout);
     } on TimeoutException {
       throw ApiException('timeout: ${uri.path}');
     } catch (error) {
@@ -143,6 +155,75 @@ class ApiClient {
       decoded = null;
     }
     return ApiResponse(response.statusCode, decoded);
+  }
+
+  /// Comments on a series or an episode. The list is public: no token needed.
+  /// A token only adds the site's own hide settings, and posting needs one.
+  Future<CommentsPage> fetchComments({
+    int? seriesId,
+    int? episodeId,
+    int page = 1,
+    int? afterId,
+    String? token,
+  }) async {
+    if (seriesId == null && episodeId == null) {
+      throw ApiException('comments need a series or an episode');
+    }
+    final query = <String, String>{'action': 'list', 'page': '$page'};
+    if (seriesId != null) query['series_id'] = '$seriesId';
+    if (episodeId != null) query['episode_id'] = '$episodeId';
+    if (afterId != null) query['after_id'] = '$afterId';
+    final data = await _getJson('app/comments.php', query, token);
+    if (data is! Map) throw ApiException('unexpected comments payload');
+    return CommentsPage.fromJson(asMap(data));
+  }
+
+  /// Posts a comment. Needs a token; the site answers with the created comment
+  /// and pending:true until it is approved (unless auto-approve is on).
+  Future<Comment> postComment({
+    required String token,
+    required String text,
+    int? seriesId,
+    int? episodeId,
+  }) async {
+    if (seriesId == null && episodeId == null) {
+      throw ApiException('a comment needs a series or an episode');
+    }
+    final response = await postJson(
+      'app/comments.php?action=add',
+      <String, dynamic>{
+        if (seriesId != null) 'series_id': seriesId,
+        if (episodeId != null) 'episode_id': episodeId,
+        'text': text,
+      },
+      token: token,
+    );
+    final body = response.map;
+    if (body['success'] != true) {
+      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      throw ApiException(
+        asString(error['message'], asString(body['message'], 'comment rejected')),
+        statusCode: response.statusCode,
+      );
+    }
+    final data = body['data'] is Map ? asMap(body['data']) : body;
+    final created = data['comment'] is Map ? asMap(data['comment']) : data;
+    return Comment.fromJson(created);
+  }
+
+  /// Deletes one of the visitor's own comments. The site answers 403 otherwise.
+  Future<void> deleteComment({required String token, required int id}) async {
+    final response = await postJson(
+      'app/comments.php?action=delete',
+      <String, dynamic>{'id': id},
+      token: token,
+    );
+    if (response.isOk && response.map['success'] != false) return;
+    final error = response.map['error'] is Map ? asMap(response.map['error']) : <String, dynamic>{};
+    throw ApiException(
+      asString(error['message'], asString(response.map['message'], 'could not delete comment')),
+      statusCode: response.statusCode,
+    );
   }
 
   /// The site's app config: version floor, force-update flag, feature switches.
