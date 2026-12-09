@@ -675,3 +675,208 @@ class FavoritesPage {
     );
   }
 }
+
+
+/// One inbox item. `deepLink` is the raw scheme URI the site sent; parse it with
+/// [DeepLink.parse] and treat an unparseable value as not navigable.
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.title,
+    required this.message,
+    required this.type,
+    required this.isRead,
+    this.link,
+    this.image,
+    this.createdAt,
+    this.deepLink,
+  });
+
+  final int id;
+  final String title;
+  final String message;
+  final String type;
+  final bool isRead;
+  final String? link;
+  final String? image;
+  final DateTime? createdAt;
+  final String? deepLink;
+
+  AppNotification copyWith({bool? isRead}) => AppNotification(
+        id: id,
+        title: title,
+        message: message,
+        type: type,
+        isRead: isRead ?? this.isRead,
+        link: link,
+        image: image,
+        createdAt: createdAt,
+        deepLink: deepLink,
+      );
+
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    final read = json['is_read'];
+    return AppNotification(
+      id: asInt(json['id']),
+      title: asString(json['title']),
+      message: asString(json['message']),
+      type: asString(json['type']),
+      isRead: read == true || read == 1 || read == '1',
+      link: asString(json['link']).isEmpty ? null : asString(json['link']),
+      image: asString(json['image']).isEmpty ? null : asString(json['image']),
+      createdAt: parseTimestamp(json['created_at']),
+      deepLink: asString(json['deep_link']).isEmpty ? null : asString(json['deep_link']),
+    );
+  }
+}
+
+/// The inbox as the site sends it. `muted` means the server returned no items on
+/// purpose: that is a muted state to show, not an empty inbox.
+class NotificationsPage {
+  const NotificationsPage({
+    required this.items,
+    required this.unreadCount,
+    required this.muted,
+    this.serverTime,
+  });
+
+  final List<AppNotification> items;
+  final int unreadCount;
+  final bool muted;
+  final DateTime? serverTime;
+
+  factory NotificationsPage.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? asMap(json['data']) : json;
+    return NotificationsPage(
+      items: asMapList(data['items']).map(AppNotification.fromJson).toList(),
+      unreadCount: asInt(data['unread_count']),
+      muted: data['muted'] == true,
+      serverTime: parseTimestamp(data['server_time']),
+    );
+  }
+}
+
+class UnreadState {
+  const UnreadState({required this.unreadCount, required this.muted});
+
+  final int unreadCount;
+  final bool muted;
+
+  factory UnreadState.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? asMap(json['data']) : json;
+    return UnreadState(
+      unreadCount: asInt(data['unread_count']),
+      muted: data['muted'] == true,
+    );
+  }
+}
+
+
+/// The signed-in visitor's profile, as app/profile.php returns it.
+class VisitorProfile {
+  const VisitorProfile({
+    required this.id,
+    required this.name,
+    required this.uniqueId,
+    required this.phone,
+    required this.countryCode,
+    this.email,
+    this.gender,
+    this.avatar,
+    this.avatarType,
+    this.createdAt,
+    this.instagram,
+    this.whatsapp,
+  });
+
+  final int id;
+  final String name;
+  final String uniqueId;
+  final String phone;
+  final String countryCode;
+  final String? email;
+  final String? gender;
+  final String? avatar;
+  final String? avatarType;
+  final DateTime? createdAt;
+  final String? instagram;
+  final String? whatsapp;
+
+  String get fullPhone {
+    final code = countryCode.trim();
+    if (code.isEmpty) return phone;
+    return code.startsWith('+') ? '$code$phone' : '+$code$phone';
+  }
+
+  factory VisitorProfile.fromJson(Map<String, dynamic> json) {
+    final contacts = json['contacts'] is Map ? asMap(json['contacts']) : <String, dynamic>{};
+    return VisitorProfile(
+      id: asInt(json['id']),
+      name: asString(json['name']),
+      uniqueId: asString(json['unique_id']),
+      phone: asString(json['phone_number']),
+      countryCode: asString(json['country_code']),
+      email: asString(json['email']).isEmpty ? null : asString(json['email']),
+      gender: asString(json['gender']).isEmpty ? null : asString(json['gender']),
+      avatar: asString(json['avatar']).isEmpty ? null : asString(json['avatar']),
+      avatarType: asString(json['avatar_type']).isEmpty ? null : asString(json['avatar_type']),
+      createdAt: parseTimestamp(json['created_at']),
+      instagram: asString(contacts['instagram']).isEmpty ? null : asString(contacts['instagram']),
+      whatsapp: asString(contacts['whatsapp']).isEmpty ? null : asString(contacts['whatsapp']),
+    );
+  }
+}
+
+/// Counts the profile carries so the tab bar does not need three more calls.
+class ProfileBadges {
+  const ProfileBadges({
+    required this.unreadNotifications,
+    required this.unreadTicketReplies,
+    required this.favorites,
+    required this.tickets,
+  });
+
+  final int unreadNotifications;
+  final int unreadTicketReplies;
+  final int favorites;
+  final int tickets;
+
+  factory ProfileBadges.fromJson(Map<String, dynamic> json) => ProfileBadges(
+        unreadNotifications: asInt(json['unread_notifications']),
+        unreadTicketReplies: asInt(json['unread_ticket_replies']),
+        favorites: asInt(json['favorites']),
+        tickets: asInt(json['tickets']),
+      );
+}
+
+/// Everything one profile call returns.
+class ProfileData {
+  const ProfileData({
+    required this.profile,
+    required this.badges,
+    required this.hideAllComments,
+    this.notificationSettings = const <String, dynamic>{},
+  });
+
+  final VisitorProfile profile;
+  final ProfileBadges badges;
+  final bool hideAllComments;
+  final Map<String, dynamic> notificationSettings;
+
+  factory ProfileData.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] is Map ? asMap(json['data']) : json;
+    final profile = data['profile'] is Map ? asMap(data['profile']) : <String, dynamic>{};
+    final commentSettings =
+        data['comment_settings'] is Map ? asMap(data['comment_settings']) : <String, dynamic>{};
+    return ProfileData(
+      profile: VisitorProfile.fromJson(profile),
+      badges: ProfileBadges.fromJson(
+        data['badges'] is Map ? asMap(data['badges']) : <String, dynamic>{},
+      ),
+      hideAllComments: commentSettings['hide_all_comments'] == true,
+      notificationSettings: data['notification_settings'] is Map
+          ? asMap(data['notification_settings'])
+          : <String, dynamic>{},
+    );
+  }
+}

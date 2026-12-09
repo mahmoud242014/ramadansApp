@@ -5,6 +5,7 @@ import '../app.dart';
 import '../config.dart';
 import '../data/auth.dart';
 import 'favorites_screen.dart';
+import 'notifications_screen.dart';
 import 'sign_in_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -58,6 +59,14 @@ class SettingsScreen extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const FavoritesScreen()),
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.notifications_none_rounded),
+                    title: Text(l10n.get('settings_notifications')),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
                     ),
                   ),
                 ],

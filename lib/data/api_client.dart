@@ -9,10 +9,13 @@ import '../models.dart';
 /// Every network call the app makes goes through this class, so phase 2 can
 /// add authenticated calls in one place without touching any screen.
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode});
+  ApiException(this.message, {this.statusCode, this.code});
 
   final String message;
   final int? statusCode;
+
+  /// The site's own error code when it sent one, e.g. UNIQUE_ID_TAKEN.
+  final String? code;
 
   @override
   String toString() => message;
@@ -304,6 +307,192 @@ class ApiClient {
       asString(error['message'], asString(body['message'], 'favorites request failed')),
       statusCode: response.statusCode,
     );
+  }
+
+  /// The visitor's inbox. Every call needs a token. `muted` comes back with no
+  /// items on purpose; that is a muted state, not an empty inbox.
+  Future<NotificationsPage> fetchNotifications({
+    required String token,
+    int limit = 30,
+    int? afterId,
+  }) async {
+    final data = await _getJson(
+      'app/notifications.php',
+      <String, String>{
+        'limit': '$limit',
+        if (afterId != null) 'after_id': '$afterId',
+      },
+      token,
+    );
+    if (data is! Map) throw ApiException('unexpected notifications payload');
+    return NotificationsPage.fromJson(asMap(data));
+  }
+
+  /// The unread count on its own, for the badge.
+  Future<UnreadState> fetchUnread({required String token}) async {
+    final data = await _getJson(
+      'app/notifications.php',
+      <String, String>{'action': 'unread'},
+      token,
+    );
+    if (data is! Map) throw ApiException('unexpected unread payload');
+    return UnreadState.fromJson(asMap(data));
+  }
+
+  /// Marks notifications read, either the listed ids or everything.
+  Future<void> markNotificationsRead({
+    required String token,
+    List<int>? ids,
+    bool all = false,
+  }) async {
+    final response = await postJson(
+      'app/notifications.php?action=read',
+      all ? <String, dynamic>{'all': true} : <String, dynamic>{'ids': ids ?? const <int>[]},
+      token: token,
+    );
+    final body = response.map;
+    if (!response.isOk || body['success'] == false) {
+      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      throw ApiException(
+        asString(error['message'], 'could not mark notifications read'),
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  /// Notification settings. Send only the switches that changed: the site's
+  /// patch endpoint reads whichever fields are present.
+  Future<void> updateNotificationSettings({
+    required String token,
+    bool? muteAll,
+    bool? muteNewEpisodes,
+    bool? muteGeneral,
+    bool? unmute,
+    int? minutes,
+    String? muteUntil,
+  }) async {
+    final response = await patchJson(
+      'app/notifications.php?action=settings',
+      <String, dynamic>{
+        if (muteAll != null) 'mute_all': muteAll,
+        if (muteNewEpisodes != null) 'mute_new_episodes': muteNewEpisodes,
+        if (muteGeneral != null) 'mute_general': muteGeneral,
+        if (unmute != null) 'unmute': unmute,
+        if (minutes != null) 'minutes': minutes,
+        if (muteUntil != null) 'mute_until': muteUntil,
+      },
+      token: token,
+    );
+    final body = response.map;
+    if (!response.isOk || body['success'] == false) {
+      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      throw ApiException(
+        asString(error['message'], 'could not update notification settings'),
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  /// The signed-in visitor's profile, with the badges the tab bar needs.
+  Future<ProfileData> fetchProfile({required String token}) async {
+    final data = await _getJson('app/profile.php', null, token);
+    if (data is! Map) throw ApiException('unexpected profile payload');
+    return ProfileData.fromJson(asMap(data));
+  }
+
+  /// Updates the fields the site accepts. Only the ones you pass are sent.
+  Future<ProfileData> updateProfile({
+    required String token,
+    String? name,
+    String? uniqueId,
+    String? gender,
+    String? instagram,
+    String? whatsapp,
+  }) async {
+    final response = await patchJson(
+      'app/profile.php',
+      <String, dynamic>{
+        if (name != null) 'name': name,
+        if (uniqueId != null) 'unique_id': uniqueId,
+        if (gender != null) 'gender': gender,
+        if (instagram != null) 'instagram_user': instagram,
+        if (whatsapp != null) 'whatsapp_number': whatsapp,
+      },
+      token: token,
+    );
+    final body = response.map;
+    if (!response.isOk || body['success'] == false) {
+      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      throw ApiException(
+        asString(error['message'], 'could not save your profile'),
+        statusCode: response.statusCode,
+        code: asString(error['code']).isEmpty ? null : asString(error['code']),
+      );
+    }
+    return fetchProfile(token: token);
+  }
+
+  /// Changes the six-digit PIN. The site wants the old one and a confirmation.
+  Future<void> changePin({
+    required String token,
+    required String oldPin,
+    required String newPin,
+    required String confirmPin,
+  }) async {
+    final response = await postJson(
+      'app/profile.php?action=change_pin',
+      <String, dynamic>{
+        'old_pin': oldPin,
+        'new_pin': newPin,
+        'confirm_pin': confirmPin,
+      },
+      token: token,
+    );
+    final body = response.map;
+    if (!response.isOk || body['success'] == false) {
+      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      throw ApiException(
+        asString(error['message'], 'could not change your PIN'),
+        statusCode: response.statusCode,
+        code: asString(error['code']).isEmpty ? null : asString(error['code']),
+      );
+    }
+  }
+
+  /// Uploads an avatar as multipart (field `avatar`). The site returns a new
+  /// URL every time, so the caller re-fetches the profile afterwards.
+  Future<void> uploadAvatar({
+    required String token,
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    final request = http.MultipartRequest('POST', _uri('app/avatar.php'))
+      ..headers['Authorization'] = 'Bearer $token'
+      ..headers['Accept'] = 'application/json'
+      ..files.add(http.MultipartFile.fromBytes('avatar', bytes, filename: filename));
+    http.Response response;
+    try {
+      final streamed = await _http.send(request).timeout(AppConfig.uploadTimeout);
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw ApiException('timeout: avatar upload');
+    } catch (_) {
+      throw ApiException('network: avatar upload');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      decoded = null;
+    }
+    final body = decoded is Map ? asMap(decoded) : <String, dynamic>{};
+    if (response.statusCode < 200 || response.statusCode >= 300 || body['success'] == false) {
+      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      throw ApiException(
+        asString(error['message'], 'could not upload the picture'),
+        statusCode: response.statusCode,
+      );
+    }
   }
 
   /// The site's app config: version floor, force-update flag, feature switches.
