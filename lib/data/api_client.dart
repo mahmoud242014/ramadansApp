@@ -18,6 +18,19 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// A response whose HTTP status is kept, for endpoints where 401 and 429 are
+/// ordinary answers rather than failures (auth).
+class ApiResponse {
+  const ApiResponse(this.statusCode, this.body);
+
+  final int statusCode;
+  final dynamic body;
+
+  bool get isOk => statusCode >= 200 && statusCode < 300;
+
+  Map<String, dynamic> get map => body is Map ? asMap(body) : <String, dynamic>{};
+}
+
 class ApiClient {
   ApiClient({http.Client? httpClient, String? baseUrl})
       : _http = httpClient ?? http.Client(),
@@ -59,6 +72,41 @@ class ApiClient {
     } catch (_) {
       throw ApiException('bad json: ${uri.path}', statusCode: response.statusCode);
     }
+  }
+
+  /// POST JSON and hand back the status with the decoded body. Only transport
+  /// failures throw; an error body is the caller's business.
+  Future<ApiResponse> postJson(
+    String path,
+    Map<String, dynamic> payload, {
+    String? token,
+  }) async {
+    final uri = _uri(path);
+    http.Response response;
+    try {
+      response = await _http
+          .post(
+            uri,
+            headers: <String, String>{
+              ..._headers,
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(AppConfig.requestTimeout);
+    } on TimeoutException {
+      throw ApiException('timeout: ${uri.path}');
+    } catch (_) {
+      throw ApiException('network: ${uri.path}');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      decoded = null;
+    }
+    return ApiResponse(response.statusCode, decoded);
   }
 
   /// Home bootstrap: site name, featured, series, categories, latest episodes.

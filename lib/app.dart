@@ -44,7 +44,7 @@ class RamadansApp extends StatefulWidget {
 class _RamadansAppState extends State<RamadansApp> {
   final SettingsController _settings = SettingsController();
   final ApiClient _api = ApiClient();
-  final StubAuthService _auth = StubAuthService();
+  late final HttpAuthService _auth = HttpAuthService(_api);
 
   @override
   void initState() {
