@@ -6,7 +6,7 @@ import '../models.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/app_image.dart';
 import 'series_screen.dart';
-import 'sign_in_screen.dart';
+import 'auth/auth_flow_screen.dart';
 
 /// The visitor's saved series. The site keeps favourites at series level only.
 class FavoritesScreen extends StatefulWidget {
@@ -170,7 +170,7 @@ class _SignInPrompt extends StatelessWidget {
       action: FilledButton(
         onPressed: () async {
           final ok = await Navigator.of(context).push<bool>(
-            MaterialPageRoute(builder: (_) => const SignInScreen()),
+            MaterialPageRoute(builder: (_) => const AuthFlowScreen()),
           );
           if (ok == true) onSignedIn();
         },

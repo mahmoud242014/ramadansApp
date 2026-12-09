@@ -89,6 +89,39 @@ class ApiClient {
     }
   }
 
+  /// GET that keeps the status and the decoded body, for endpoints where a
+  /// refusal is an ordinary answer rather than a transport failure.
+  Future<ApiResponse> getJson(
+    String path, [
+    Map<String, String>? query,
+    String? token,
+  ]) async {
+    final uri = _uri(path, query);
+    http.Response response;
+    try {
+      response = await _http
+          .get(
+            uri,
+            headers: <String, String>{
+              ..._headers,
+              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(AppConfig.requestTimeout);
+    } on TimeoutException {
+      throw ApiException('timeout: ${uri.path}');
+    } catch (_) {
+      throw ApiException('network: ${uri.path}');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      decoded = null;
+    }
+    return ApiResponse(response.statusCode, decoded);
+  }
+
   /// POST JSON and hand back the status with the decoded body. Only transport
   /// failures throw; an error body is the caller's business.
   Future<ApiResponse> postJson(
@@ -391,6 +424,43 @@ class ApiClient {
         statusCode: response.statusCode,
       );
     }
+  }
+
+  /// Multipart form post, for the visitor endpoints that take a file.
+  /// visitor.php reads $_POST only, so every field travels as a form field.
+  Future<ApiResponse> postMultipart(
+    String path,
+    Map<String, String> fields, {
+    String fieldName = 'file',
+    List<int>? fileBytes,
+    String? filename,
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(path))
+      ..headers['Accept'] = 'application/json';
+    fields.forEach((key, value) => request.fields[key] = value);
+    if (fileBytes != null && fileBytes.isNotEmpty) {
+      request.files.add(http.MultipartFile.fromBytes(
+        fieldName,
+        fileBytes,
+        filename: filename ?? 'upload.jpg',
+      ));
+    }
+    http.Response response;
+    try {
+      final streamed = await _http.send(request).timeout(AppConfig.uploadTimeout);
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw ApiException('timeout: ${request.url.path}');
+    } catch (_) {
+      throw ApiException('network: ${request.url.path}');
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      decoded = null;
+    }
+    return ApiResponse(response.statusCode, decoded);
   }
 
   /// The signed-in visitor's profile, with the badges the tab bar needs.

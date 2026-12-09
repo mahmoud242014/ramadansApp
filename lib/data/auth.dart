@@ -151,6 +151,10 @@ abstract class AuthService {
   Future<AuthResult> refresh();
 
   Future<void> logout();
+
+  /// Keeps a session the server handed back directly, so a just-registered
+  /// visitor does not have to sign in a second time.
+  Future<void> adoptSession(String token, String phone, {String? name});
 }
 
 /// Talks to POST /api/app/auth.php. Every call is one JSON body with an
@@ -318,6 +322,12 @@ class HttpAuthService implements AuthService {
 
   @override
   Future<AuthResult> refresh() => _send('refresh', const <String, dynamic>{});
+
+  @override
+  Future<void> adoptSession(String token, String phone, {String? name}) async {
+    if (token.isEmpty) return;
+    await _remember(AuthSession(token: token, phone: phone, displayName: name));
+  }
 
   @override
   Future<void> logout() async {
@@ -492,6 +502,9 @@ class StubAuthService implements AuthService {
   Future<void> logout() async {
     _session.value = null;
   }
+
+  @override
+  Future<void> adoptSession(String token, String phone, {String? name}) async {}
 
   void dispose() => _session.dispose();
 }

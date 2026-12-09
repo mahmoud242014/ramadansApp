@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../data/api_client.dart';
-import '../screens/sign_in_screen.dart';
+import '../screens/auth/auth_flow_screen.dart';
 
 /// The heart on a series screen. Reads the saved list once to learn the current
 /// state, then adds or removes the series.
@@ -58,7 +58,7 @@ class _FavoriteButtonState extends State<FavoriteButton> {
     final token = auth.session.value?.token;
     if (token == null) {
       final signedIn = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(builder: (_) => const SignInScreen()),
+        MaterialPageRoute(builder: (_) => const AuthFlowScreen()),
       );
       if (signedIn == true) _load();
       return;

@@ -7,7 +7,7 @@ import '../data/auth.dart';
 import 'favorites_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
-import 'sign_in_screen.dart';
+import 'auth/auth_flow_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -39,7 +39,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.of(context).push<bool>(
-                    MaterialPageRoute(builder: (_) => const SignInScreen()),
+                    MaterialPageRoute(builder: (_) => const AuthFlowScreen()),
                   ),
                 );
               }
