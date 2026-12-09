@@ -390,6 +390,36 @@ class ApiClient {
     return UnreadState.fromJson(asMap(data));
   }
 
+  /// The visitor's own progress across every device, newest first. Needs a
+  /// token: history is kept per visitor, so there is nothing to return without
+  /// one.
+  Future<List<HistoryEntry>> fetchHistory({required String token}) async {
+    final data = await _getJson('app/history.php', null, token);
+    final payload = data is Map
+        ? (data['data'] ?? data['history'] ?? data['items'])
+        : data;
+    return asMapList(payload).map(HistoryEntry.fromJson).toList();
+  }
+
+  /// Counts a view and, when signed in, saves the playhead. The site accepts
+  /// this without a token and simply saves nothing, so it is safe while signed
+  /// out; a caller that does not care about the answer should swallow errors.
+  Future<void> reportView({
+    required int episodeId,
+    required int positionSeconds,
+    String? token,
+  }) async {
+    final response = await postJson(
+      'app/views.php',
+      <String, dynamic>{'episode_id': episodeId, 'position': positionSeconds},
+      token: token,
+    );
+    if (!response.isOk) {
+      throw ApiException('could not save progress',
+          statusCode: response.statusCode);
+    }
+  }
+
   /// Marks notifications read, either the listed ids or everything.
   Future<void> markNotificationsRead({
     required String token,

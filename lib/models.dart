@@ -84,6 +84,7 @@ class Series {
     required this.featured,
     required this.inMarquee,
     required this.releaseYear,
+    this.backdrop = '',
   });
 
   final int id;
@@ -101,8 +102,28 @@ class Series {
   final bool inMarquee;
   final int releaseYear;
 
+  /// Landscape art for the hero, once the site ships `backdrop_image`. The
+  /// field is missing today; a missing field is not an error, the screens fall
+  /// back to the poster.
+  final String backdrop;
+
   String get imageUrl => coverImage.trim().isNotEmpty ? coverImage : poster;
   String get posterUrl => poster.trim().isNotEmpty ? poster : coverImage;
+
+  bool get hasBackdrop => backdrop.trim().isNotEmpty;
+
+  /// The site fills `description` with the title on most rows, so it only
+  /// counts as a synopsis when it says something the title does not.
+  String get synopsis {
+    final text = description
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final name = title.trim();
+    if (text.isEmpty || text == name) return '';
+    if (text.length < name.length + 8) return '';
+    return text;
+  }
   bool get hasRating => rating > 0;
   String get ratingLabel => hasRating ? rating.toStringAsFixed(1) : '-';
   int get episodeTotal => episodesCount > 0 ? episodesCount : 0;
@@ -123,6 +144,7 @@ class Series {
       featured: asInt(json['featured']) == 1,
       inMarquee: asInt(json['show_in_marquee']) == 1,
       releaseYear: asInt(json['release_year']),
+      backdrop: asString(json['backdrop_image'] ?? json['backdrop']),
     );
   }
 }
@@ -877,6 +899,79 @@ class ProfileData {
       notificationSettings: data['notification_settings'] is Map
           ? asMap(data['notification_settings'])
           : <String, dynamic>{},
+    );
+  }
+}
+
+/// One row of GET /api/app/history.php: what the site knows about the
+/// visitor's progress in one episode, across every device they watch on.
+class HistoryEntry {
+  const HistoryEntry({
+    required this.episodeId,
+    required this.seriesId,
+    required this.seriesTitle,
+    required this.episodeNumber,
+    required this.episodeTitle,
+    required this.poster,
+    required this.thumbnail,
+    required this.durationMinutes,
+    required this.lastPosition,
+    required this.progressPercent,
+    required this.finished,
+    required this.updatedAt,
+  });
+
+  final int episodeId;
+  final int seriesId;
+  final String seriesTitle;
+  final int episodeNumber;
+  final String episodeTitle;
+  final String poster;
+  final String thumbnail;
+  final int durationMinutes;
+
+  /// Seconds into the episode.
+  final int lastPosition;
+
+  /// 0..1, whatever scale the site used.
+  final double progressPercent;
+
+  /// True when the site considers the episode finished.
+  final bool finished;
+  final DateTime? updatedAt;
+
+  Duration get position => Duration(seconds: lastPosition);
+
+  /// Just enough of an [Episode] to open the player and draw a card: the
+  /// stream itself always comes from playback.php.
+  Episode toEpisode() {
+    return Episode.fromJson(<String, dynamic>{
+      'id': episodeId,
+      'series_id': seriesId,
+      'episode_number': episodeNumber,
+      'title': episodeTitle,
+      'thumbnail': thumbnail,
+      'duration': durationMinutes,
+      'series_title': seriesTitle,
+      'series_poster': poster,
+    });
+  }
+
+  factory HistoryEntry.fromJson(Map<String, dynamic> json) {
+    final percent = asDouble(json['progress_percent']);
+    return HistoryEntry(
+      episodeId: asInt(json['episode_id']),
+      seriesId: asInt(json['series_id']),
+      seriesTitle: asString(json['series_title']),
+      episodeNumber: asInt(json['episode_number']),
+      episodeTitle: asString(json['episode_title']),
+      poster: asString(json['poster']),
+      thumbnail: asString(json['thumbnail']),
+      durationMinutes: asInt(json['duration_minutes']),
+      lastPosition: asInt(json['last_position']),
+      progressPercent: percent > 1 ? percent / 100 : percent,
+      finished: asBool(json['finished']),
+      updatedAt: parseTimestamp(json['updated_at']),
     );
   }
 }
