@@ -29,6 +29,20 @@ class Brand {
     colors: <Color>[Color(0x59FFD700), Color(0x1A8B0000)],
   );
 
+  /// The scrim a hero sits on: clear at the top so the art reads, solid at the
+  /// base so the title and buttons do.
+  static const LinearGradient heroScrim = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: <Color>[
+      Color(0x40050505),
+      Color(0x00050505),
+      Color(0xB3050505),
+      Color(0xFF050505),
+    ],
+    stops: <double>[0.0, 0.3, 0.74, 1.0],
+  );
+
   /// The dark scrim that lets text sit over artwork.
   static const LinearGradient posterScrim = LinearGradient(
     begin: Alignment.topCenter,

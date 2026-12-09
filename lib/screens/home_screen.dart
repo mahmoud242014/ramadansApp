@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../data/watch_history.dart';
 import '../l10n/l10n.dart';
 import '../models.dart';
+import '../theme/brand.dart';
 import '../widgets/ad_banner.dart';
-import '../widgets/app_image.dart';
-import '../widgets/poster_card.dart';
-import '../widgets/section_header.dart';
+import '../widgets/hero_banner.dart';
+import '../widgets/rails.dart';
 import '../widgets/state_views.dart';
 import 'browse_screen.dart';
 import 'latest_screen.dart';
 import 'search_screen.dart';
 import 'series_screen.dart';
+import 'settings_screen.dart';
 import 'watch_screen.dart';
 
+/// The browsing front page: a hero for the featured title, then rails built
+/// from the payload's own fields.
+///
+/// Every rail comes from something the site actually returns: the featured
+/// list, the category each series carries, the latest episodes, and views.
+/// Nothing is invented to fill a row.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -21,27 +29,54 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+class _Rail {
+  const _Rail(this.title, this.items);
+
+  final String title;
+  final List<Series> items;
+}
+
 class _HomeScreenState extends State<HomeScreen> {
   Future<HomeData>? _future;
-  final PageController _pageController = PageController(viewportFraction: 0.88);
+  WatchLedger _ledger = WatchLedger.empty;
+  List<HistoryEntry> _recent = const <HistoryEntry>[];
+  final PageController _pages = PageController();
   int _page = 0;
+  int? _opening;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _future ??= AppScope.apiOf(context).fetchHome();
+    if (_future == null) {
+      _future = AppScope.apiOf(context).fetchHome();
+      _loadHistory();
+    }
   }
 
   @override
   void dispose() {
-    _pageController.dispose();
+    _pages.dispose();
     super.dispose();
+  }
+
+  /// Progress comes from the site when there is a session, and from this
+  /// device's cache when there is not. The service decides; nothing here can
+  /// fail because of it.
+  Future<void> _loadHistory() async {
+    final service = AppScope.historyOf(context);
+    await service.load();
+    if (!mounted) return;
+    setState(() {
+      _ledger = service.ledger;
+      _recent = service.recent;
+    });
   }
 
   Future<void> _reload() async {
     final api = AppScope.apiOf(context);
     final future = api.fetchHome();
     setState(() => _future = future);
+    await _loadHistory();
     try {
       await future;
     } catch (_) {
@@ -55,42 +90,111 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
+  /// Play on the hero opens what the detail screen would resume: the latest
+  /// episode this device has a position for, else the first one.
+  Future<void> _playFeatured(Series series) async {
+    if (_opening != null) return;
+    final api = AppScope.apiOf(context);
+    final l10n = AppScope.l10nOf(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _opening = series.id);
+    try {
+      final detail = await api.fetchSeriesDetail(series.id);
+      if (!mounted) return;
+      final target = _ledger.resumeTarget(detail.episodes);
+      if (target == null) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.get('series_no_episodes'))));
+        return;
+      }
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => WatchScreen(episode: target, playlist: detail.episodes),
+      ));
+      if (mounted) await _loadHistory();
+    } catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _opening = null);
+    }
+  }
+
+  void _openEpisode(Episode episode, List<Episode> playlist) {
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(
+          builder: (_) => WatchScreen(episode: episode, playlist: playlist),
+        ))
+        .then((_) {
+      if (mounted) _loadHistory();
+    });
+  }
+
+  void _openSearch() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const SearchScreen(),
+    ));
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => const SettingsScreen(),
+    ));
+  }
+
   void _openBrowse({String? category}) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => BrowseScreen(initialCategory: category),
     ));
   }
 
+  /// One rail per real category the series carry, plus the most watched. A
+  /// category needs at least three titles before it is worth a row.
+  List<_Rail> _rails(HomeData data, L10n l10n) {
+    final rails = <_Rail>[];
+    final top = List<Series>.from(data.series)
+      ..sort((a, b) => b.views.compareTo(a.views));
+    if (top.isNotEmpty) {
+      rails.add(_Rail(l10n.get('home_top'), top.take(12).toList()));
+    }
+    final grouped = <String, List<Series>>{};
+    for (final series in data.series) {
+      final name = series.category.trim();
+      if (name.isEmpty) continue;
+      grouped.putIfAbsent(name, () => <Series>[]).add(series);
+    }
+    for (final name in data.categoryNames) {
+      final items = grouped.remove(name);
+      if (items != null && items.length >= 3) rails.add(_Rail(name, items));
+    }
+    for (final entry in grouped.entries) {
+      if (entry.value.length >= 3) rails.add(_Rail(entry.key, entry.value));
+    }
+    return rails;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppScope.l10nOf(context);
-    final scheme = Theme.of(context).colorScheme;
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 900;
+    final heroHeight = wide ? 400.0 : (size.height * 0.58).clamp(340.0, 520.0);
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Row(
-          children: [
-            Text(
-              l10n.appName,
-              style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.5),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: scheme.secondary, shape: BoxShape.circle),
-            ),
-          ],
-        ),
-        actions: [
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        titleSpacing: 20,
+        title: const _Wordmark(),
+        actions: <Widget>[
           IconButton(
             tooltip: l10n.get('search_title'),
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () {
-              Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const SearchScreen(),
-              ));
-            },
+            icon: const Icon(Icons.search_rounded, color: Colors.white),
+            onPressed: _openSearch,
           ),
+          IconButton(
+            tooltip: l10n.get('nav_settings'),
+            icon: const Icon(Icons.settings_outlined, color: Colors.white),
+            onPressed: _openSettings,
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: FutureBuilder<HomeData>(
@@ -100,9 +204,11 @@ class _HomeScreenState extends State<HomeScreen> {
             return const LoadingView(height: 420);
           }
           if (snapshot.hasError) {
-            return Center(
-              child: SingleChildScrollView(
-                child: ErrorView(message: '${snapshot.error}', onRetry: _reload),
+            return SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  child: ErrorView(message: '${snapshot.error}', onRetry: _reload),
+                ),
               ),
             );
           }
@@ -110,132 +216,103 @@ class _HomeScreenState extends State<HomeScreen> {
           if (data == null) {
             return Center(child: EmptyView(message: l10n.get('empty_default')));
           }
+          final heroes = data.featured.isNotEmpty
+              ? data.featured
+              : (List<Series>.from(data.series)
+                    ..sort((a, b) => b.views.compareTo(a.views)))
+                  .take(3)
+                  .toList();
+          final rails = _rails(data, l10n);
+          final continueEpisodes =
+              _recent.map((entry) => entry.toEpisode()).toList();
           return RefreshIndicator(
             onRefresh: _reload,
-            child: ListView(
+            child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.only(bottom: 28),
-              children: [
-                if (data.featured.isNotEmpty) ...[
-                  SectionHeader(title: l10n.get('home_featured')),
-                  SizedBox(
-                    height: 208,
-                    child: PageView.builder(
-                      controller: _pageController,
-                      itemCount: data.featured.length,
-                      onPageChanged: (value) => setState(() => _page = value),
-                      itemBuilder: (context, index) {
-                        final series = data.featured[index];
-                        return _FeaturedCard(series: series, onTap: () => _openSeries(series));
-                      },
+              slivers: <Widget>[
+                if (heroes.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: heroHeight,
+                      child: PageView.builder(
+                        controller: _pages,
+                        itemCount: heroes.length,
+                        onPageChanged: (value) => setState(() => _page = value),
+                        itemBuilder: (context, index) {
+                          final series = heroes[index];
+                          return HeroBanner(
+                            series: series,
+                            busy: _opening == series.id,
+                            onPlay: () => _playFeatured(series),
+                            onOpen: () => _openSeries(series),
+                          );
+                        },
+                      ),
                     ),
                   ),
-                  if (data.featured.length > 1)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
+                if (heroes.length > 1)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 2),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: List<Widget>.generate(data.featured.length, (index) {
+                        children: List<Widget>.generate(heroes.length, (index) {
                           final active = index == _page;
                           return AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
                             margin: const EdgeInsets.symmetric(horizontal: 3),
-                            width: active ? 16 : 6,
+                            width: active ? 18 : 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: active ? scheme.secondary : scheme.onSurface.withValues(alpha: 0.2),
+                              color: active
+                                  ? Brand.gold
+                                  : Colors.white.withValues(alpha: 0.25),
                               borderRadius: BorderRadius.circular(3),
                             ),
                           );
                         }),
                       ),
                     ),
-                ],
-                if (data.spotlight.isNotEmpty) ...[
-                  SectionHeader(
-                    title: l10n.get('home_spotlight'),
-                    onSeeAll: () => _openBrowse(),
-                    seeAllLabel: l10n.get('see_all'),
                   ),
-                  SizedBox(
-                    height: 218,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: data.spotlight.length,
-                      separatorBuilder: (context, index) => const SizedBox(width: 12),
-                      itemBuilder: (context, index) {
-                        final series = data.spotlight[index];
-                        return PosterCard.forSeries(series, onTap: () => _openSeries(series));
-                      },
+                if (continueEpisodes.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: EpisodeRail(
+                      title: l10n.get('home_continue'),
+                      episodes: continueEpisodes,
+                      progress: _ledger,
+                      onTap: (episode) => _openEpisode(episode, continueEpisodes),
                     ),
                   ),
-                ],
-                SectionHeader(title: l10n.get('home_categories')),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: data.categoryNames
-                        .map((name) => ActionChip(
-                              label: Text(name),
-                              onPressed: () => _openBrowse(category: name),
-                            ))
-                        .toList(),
+                for (final rail in rails)
+                  SliverToBoxAdapter(
+                    child: PosterRail(
+                      title: rail.title,
+                      items: rail.items,
+                      onTap: _openSeries,
+                      onSeeAll: () => _openBrowse(),
+                    ),
+                  ),
+                SliverToBoxAdapter(
+                  child: EpisodeRail(
+                    title: l10n.get('home_latest'),
+                    episodes: data.latestEpisodes,
+                    progress: _ledger,
+                    onTap: (episode) => _openEpisode(episode, data.latestEpisodes),
+                    onSeeAll: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const LatestScreen()),
+                    ),
                   ),
                 ),
-                if (data.latestEpisodes.isNotEmpty) ...[
-                  SectionHeader(
-                    title: l10n.get('home_latest'),
-                    onSeeAll: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => const LatestScreen(),
-                    )),
-                    seeAllLabel: l10n.get('see_all'),
-                  ),
-                  SizedBox(
-                    height: 132,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: data.latestEpisodes.length,
-                      separatorBuilder: (context, index) => const SizedBox(width: 10),
-                      itemBuilder: (context, index) {
-                        final episode = data.latestEpisodes[index];
-                        return _EpisodeCard(
-                          episode: episode,
-                          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                            builder: (_) => WatchScreen(
-                              episode: episode,
-                              playlist: data.latestEpisodes,
-                            ),
-                          )),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-                const AdBanner(),
-                if (data.series.isNotEmpty) ...[
-                  SectionHeader(
+                const SliverToBoxAdapter(child: AdBanner()),
+                SliverToBoxAdapter(
+                  child: PosterRail(
                     title: l10n.get('home_series'),
+                    items: data.series,
+                    onTap: _openSeries,
                     onSeeAll: () => _openBrowse(),
-                    seeAllLabel: l10n.get('see_all'),
                   ),
-                  SizedBox(
-                    height: 218,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: data.series.length,
-                      separatorBuilder: (context, index) => const SizedBox(width: 12),
-                      itemBuilder: (context, index) {
-                        final series = data.series[index];
-                        return PosterCard.forSeries(series, onTap: () => _openSeries(series));
-                      },
-                    ),
-                  ),
-                ],
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 28)),
               ],
             ),
           );
@@ -245,144 +322,27 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _FeaturedCard extends StatelessWidget {
-  const _FeaturedCard({required this.series, required this.onTap});
-
-  final Series series;
-  final VoidCallback onTap;
+class _Wordmark extends StatelessWidget {
+  const _Wordmark();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AppImage(url: series.imageUrl),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: <Color>[
-                      Colors.black.withValues(alpha: 0.05),
-                      Colors.black.withValues(alpha: 0.82),
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 14,
-                right: 14,
-                bottom: 12,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      series.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        if (series.hasRating) ...[
-                          const Icon(Icons.star_rounded, size: 15, color: Color(0xFFFFD700)),
-                          const SizedBox(width: 3),
-                          Text(
-                            series.ratingLabel,
-                            style: const TextStyle(color: Colors.white, fontSize: 12),
-                          ),
-                          const SizedBox(width: 10),
-                        ],
-                        Expanded(
-                          child: Text(
-                            series.category,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white70, fontSize: 12),
-                          ),
-                        ),
-                        Text(
-                          L10n.views(series.views),
-                          style: const TextStyle(color: Colors.white70, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: const <Widget>[
+        Icon(Icons.nightlight_round, size: 17, color: Brand.gold),
+        SizedBox(width: 6),
+        Text(
+          'RAMADANS.SITE',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.1,
+            shadows: <Shadow>[Shadow(blurRadius: 10, color: Colors.black54)],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _EpisodeCard extends StatelessWidget {
-  const _EpisodeCard({required this.episode, required this.onTap});
-
-  final Episode episode;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = AppScope.l10nOf(context);
-    return SizedBox(
-      width: 172,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              height: 97,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AppImage(url: episode.thumbnail, radius: BorderRadius.circular(10)),
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      color: Colors.black.withValues(alpha: 0.2),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.play_circle_fill_rounded, size: 34, color: Colors.white70),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              episode.seriesTitle.trim().isNotEmpty ? episode.seriesTitle : episode.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            Text(
-              '${l10n.get('series_episode')} ${episode.episodeNumber}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }

@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../config.dart';
+import '../l10n/l10n.dart';
 import '../models.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/state_views.dart';
 import 'series_screen.dart';
 
+/// Search: a field, live suggestions while typing, and a poster grid for the
+/// results.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -36,6 +39,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void _onChanged(String raw) {
     _debounce?.cancel();
     final query = raw.trim();
+    setState(() {});
     if (query.length < 2) {
       setState(() {
         _suggestions = <SearchResultItem>[];
@@ -103,12 +107,11 @@ class _SearchScreenState extends State<SearchScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.get('search_title'))),
       body: Column(
-        children: [
+        children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
             child: TextField(
               controller: _controller,
-              autofocus: false,
               textInputAction: TextInputAction.search,
               onChanged: _onChanged,
               onSubmitted: _submit,
@@ -127,8 +130,16 @@ class _SearchScreenState extends State<SearchScreen> {
                 filled: true,
                 fillColor: scheme.surface,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: scheme.primary.withValues(alpha: 0.6)),
                 ),
               ),
             ),
@@ -140,7 +151,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Widget _body(dynamic l10n) {
+  Widget _body(L10n l10n) {
     if (_error != null) {
       return Center(
         child: SingleChildScrollView(
@@ -150,52 +161,84 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     if (_searched) {
       if (_results.isEmpty) {
-        return Center(child: EmptyView(message: l10n.get('search_empty') as String));
+        return Center(child: EmptyView(message: l10n.get('search_empty')));
       }
-      return GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 160,
-          childAspectRatio: 0.52,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 16,
-        ),
-        itemCount: _results.length,
-        itemBuilder: (context, index) {
-          final item = _results[index];
-          return PosterCard.forSearch(
-            item,
-            width: double.infinity,
-            onTap: () => _openSeries(item.toSeries()),
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 1200
+              ? 8
+              : constraints.maxWidth >= 900
+                  ? 6
+                  : constraints.maxWidth >= 600
+                      ? 4
+                      : 3;
+          const spacing = 10.0;
+          final usable = constraints.maxWidth - 40 - spacing * (columns - 1);
+          final cellWidth = usable / columns;
+          return GridView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: spacing,
+              mainAxisSpacing: 18,
+              mainAxisExtent: cellWidth * 1.5 + 26,
+            ),
+            itemCount: _results.length,
+            itemBuilder: (context, index) {
+              final item = _results[index];
+              return PosterCard.forSearch(
+                item,
+                width: double.infinity,
+                onTap: () => _openSeries(item.toSeries()),
+              );
+            },
           );
         },
       );
     }
     if (_suggestions.isNotEmpty) {
       return ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.only(bottom: 20),
         itemCount: _suggestions.length,
-        separatorBuilder: (context, index) => const Divider(height: 1, indent: 16, endIndent: 16),
+        separatorBuilder: (context, index) =>
+            const Divider(height: 1, indent: 20, endIndent: 20),
         itemBuilder: (context, index) {
           final item = _suggestions[index];
           return ListTile(
-            leading: SizedBox(
-              width: 40,
-              height: 56,
-              child: PosterCard.forSearch(item, width: 40),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                width: 42,
+                height: 63,
+                child: PosterCard.forSearch(
+                  item,
+                  width: 42,
+                  showTitle: false,
+                ),
+              ),
             ),
-            title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-              item.category,
+            title: Text(
+              item.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            trailing: const Icon(Icons.north_east_rounded, size: 18),
+            subtitle: item.category.trim().isEmpty
+                ? null
+                : Text(
+                    item.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+            trailing: const Icon(Icons.north_west_rounded, size: 18),
             onTap: () => _openSeries(item.toSeries()),
           );
         },
       );
     }
-    return Center(child: EmptyView(message: l10n.get('search_start') as String, icon: Icons.search_rounded));
+    return Center(
+      child: EmptyView(message: l10n.get('search_start'), icon: Icons.search_rounded),
+    );
   }
 }

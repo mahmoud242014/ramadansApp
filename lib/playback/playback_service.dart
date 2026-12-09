@@ -27,9 +27,20 @@ class PlaybackService extends BaseAudioHandler with SeekHandler {
   static PlaybackService? instance;
 
   static const String _positionPrefix = 'ramadans.watch.position.';
+  static const String _updatedPrefix = 'ramadans.watch.updated.';
 
   /// Bumped on every state change, for the views to rebuild on.
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  /// Where the app sends the playhead (the site keeps the cross-device copy).
+  /// Null in tests and until the app wires it, so the player never needs the
+  /// network to play.
+  Future<void> Function(int episodeId, Duration position)? positionReporter;
+
+  /// Where the app answers "where was this left off, on any device".
+  Future<Duration?> Function(int episodeId)? positionResolver;
+
+  DateTime? _lastReport;
 
   VideoPlayerController? _controller;
   Episode? _episode;
@@ -257,7 +268,7 @@ class PlaybackService extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> pause() async {
     await _controller?.pause();
-    await _savePosition();
+    await _savePosition(force: true);
     _bump();
   }
 
@@ -275,7 +286,7 @@ class PlaybackService extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
-    await _savePosition();
+    await _savePosition(force: true);
     final controller = _controller;
     _controller = null;
     if (controller != null) {
@@ -332,6 +343,13 @@ class PlaybackService extends BaseAudioHandler with SeekHandler {
   // ------------------------------------------------------------ resume
 
   Future<Duration?> _restorePosition(int episodeId) async {
+    final resolver = positionResolver;
+    if (resolver != null) {
+      try {
+        final remote = await resolver(episodeId);
+        if (remote != null && remote > Duration.zero) return remote;
+      } catch (_) {}
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final seconds = prefs.getInt('$_positionPrefix$episodeId');
@@ -342,24 +360,39 @@ class PlaybackService extends BaseAudioHandler with SeekHandler {
     }
   }
 
-  Future<void> _savePosition() async {
+  Future<void> _savePosition({bool force = false}) async {
     final controller = _controller;
     final episode = _episode;
     if (controller == null || episode == null || !controller.value.isInitialized) {
       return;
     }
     final value = controller.value;
+    final finished = value.duration > Duration.zero &&
+        value.position >= value.duration - const Duration(seconds: 20);
     try {
       final prefs = await SharedPreferences.getInstance();
-      final finished = value.duration > Duration.zero &&
-          value.position >= value.duration - const Duration(seconds: 20);
       if (finished) {
         await prefs.remove('$_positionPrefix${episode.id}');
+        await prefs.remove('$_updatedPrefix${episode.id}');
       } else {
         await prefs.setInt(
             '$_positionPrefix${episode.id}', value.position.inSeconds);
+        await prefs.setInt('$_updatedPrefix${episode.id}',
+            DateTime.now().millisecondsSinceEpoch);
       }
     } catch (_) {}
+
+    // The cache above is what a signed-out visitor gets; this is the copy that
+    // follows them to another device.
+    final reporter = positionReporter;
+    if (reporter == null) return;
+    final now = DateTime.now();
+    final due = force ||
+        _lastReport == null ||
+        now.difference(_lastReport!) >= const Duration(seconds: 30);
+    if (!due) return;
+    _lastReport = now;
+    unawaited(reporter(episode.id, value.position));
   }
 
   void _startSaving() {
