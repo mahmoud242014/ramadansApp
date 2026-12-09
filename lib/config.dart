@@ -15,5 +15,8 @@ class AppConfig {
   static const String userAgent = 'RamadansApp/1.0 (Flutter)';
 
   static const Duration requestTimeout = Duration(seconds: 25);
+
+  /// Avatars can be up to 15 MB, so they get a longer leash than a JSON call.
+  static const Duration uploadTimeout = Duration(seconds: 90);
   static const Duration searchDebounce = Duration(milliseconds: 320);
 }

@@ -83,6 +83,7 @@ class L10n {
     'favorites_title': {'ar': 'قائمتي', 'en': 'My list'},
     'favorites_empty': {'ar': 'لا توجد مسلسلات محفوظة بعد', 'en': 'No saved series yet'},
     'favorites_sign_in': {'ar': 'سجّل الدخول لعرض قائمتك', 'en': 'Sign in to see your list'},
+    'profile_photo_denied': {'ar': 'لم نتمكن من الوصول إلى صورك، اسمح بالوصول من إعدادات الهاتف', 'en': 'No access to your photos. Allow it in the phone settings and try again'},
     'profile_title': {'ar': 'حسابي', 'en': 'My profile'},
     'profile_name': {'ar': 'الاسم', 'en': 'Name'},
     'profile_unique_id': {'ar': 'المعرف', 'en': 'Username'},

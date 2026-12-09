@@ -6,6 +6,7 @@ import '../config.dart';
 import '../data/auth.dart';
 import 'favorites_screen.dart';
 import 'notifications_screen.dart';
+import 'profile_screen.dart';
 import 'sign_in_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -48,9 +49,9 @@ class SettingsScreen extends StatelessWidget {
                     leading: const Icon(Icons.person_rounded),
                     title: Text(session.displayName ?? session.phone),
                     subtitle: Text(session.phone),
-                    trailing: TextButton(
-                      onPressed: auth.logout,
-                      child: Text(l10n.get('settings_sign_out')),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const ProfileScreen()),
                     ),
                   ),
                   ListTile(
