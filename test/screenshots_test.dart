@@ -12,6 +12,7 @@ import 'package:ramadans_app/data/auth.dart';
 import 'package:ramadans_app/state/settings.dart';
 import 'package:ramadans_app/data/playback.dart';
 import 'package:ramadans_app/data/visitor_api.dart';
+import 'package:ramadans_app/data/watch_history.dart';
 import 'package:ramadans_app/playback/playback_service.dart';
 import 'package:ramadans_app/screens/auth/auth_flow_screen.dart';
 import 'package:ramadans_app/screens/watch_screen.dart';
@@ -67,13 +68,15 @@ void main() {
     );
     final settings = SettingsController();
     await settings.load();
+    final auth = HttpAuthService(api);
     await tester.pumpWidget(
       AppScope(
         settings: settings,
         api: api,
-        auth: HttpAuthService(api),
+        auth: auth,
         visitor: VisitorApi(api),
         playback: PlaybackService(PlaybackApi(api)),
+        history: WatchHistoryService(api, auth),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: Brand.theme(),
@@ -169,13 +172,15 @@ void main() {
       'series_title': 'A Tale of Two Cities',
       'series_poster': '',
     });
+    final auth = HttpAuthService(api);
     await tester.pumpWidget(
       AppScope(
         settings: settings,
         api: api,
-        auth: HttpAuthService(api),
+        auth: auth,
         visitor: VisitorApi(api),
         playback: PlaybackService(PlaybackApi(api)),
+        history: WatchHistoryService(api, auth),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: Brand.theme(),
