@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'data/api_client.dart';
 import 'data/auth.dart';
 import 'theme/brand.dart';
+import 'data/playback.dart';
 import 'data/visitor_api.dart';
+import 'playback/playback_service.dart';
 import 'l10n/l10n.dart';
 import 'screens/root_shell.dart';
 import 'state/settings.dart';
@@ -18,12 +20,16 @@ class AppScope extends InheritedNotifier<SettingsController> {
     required this.api,
     required this.auth,
     required this.visitor,
+    required this.playback,
     required super.child,
   }) : super(notifier: settings);
 
   final ApiClient api;
   final AuthService auth;
   final VisitorApi visitor;
+
+  /// The one player the app has; it outlives any screen.
+  final PlaybackService playback;
 
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
@@ -38,10 +44,16 @@ class AppScope extends InheritedNotifier<SettingsController> {
   static ApiClient apiOf(BuildContext context) => of(context).api;
 
   static VisitorApi visitorOf(BuildContext context) => of(context).visitor;
+
+  static PlaybackService playbackOf(BuildContext context) => of(context).playback;
 }
 
 class RamadansApp extends StatefulWidget {
-  const RamadansApp({super.key});
+  const RamadansApp({super.key, this.api, this.playback});
+
+  /// Injected by main so the player and the screens share one client.
+  final ApiClient? api;
+  final PlaybackService? playback;
 
   @override
   State<RamadansApp> createState() => _RamadansAppState();
@@ -49,9 +61,10 @@ class RamadansApp extends StatefulWidget {
 
 class _RamadansAppState extends State<RamadansApp> {
   final SettingsController _settings = SettingsController();
-  final ApiClient _api = ApiClient();
+  late final ApiClient _api = widget.api ?? ApiClient();
   late final HttpAuthService _auth = HttpAuthService(_api);
   late final VisitorApi _visitor = VisitorApi(_api);
+  late final PlaybackService _playback = widget.playback ?? PlaybackService(PlaybackApi(_api));
 
   @override
   void initState() {
@@ -76,6 +89,7 @@ class _RamadansAppState extends State<RamadansApp> {
       api: _api,
       auth: _auth,
       visitor: _visitor,
+      playback: _playback,
       child: AnimatedBuilder(
         animation: _settings,
         builder: (context, _) {

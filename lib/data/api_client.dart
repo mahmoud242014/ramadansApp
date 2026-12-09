@@ -24,14 +24,20 @@ class ApiException implements Exception {
 /// A response whose HTTP status is kept, for endpoints where 401 and 429 are
 /// ordinary answers rather than failures (auth).
 class ApiResponse {
-  const ApiResponse(this.statusCode, this.body);
+  const ApiResponse(this.statusCode, this.body,
+      [this.headers = const <String, String>{}]);
 
   final int statusCode;
   final dynamic body;
 
+  /// Response headers, lower-cased by the http package. Only the playback
+  /// client reads them, for the Retry-After the proxy sends with a 429.
+  final Map<String, String> headers;
+
   bool get isOk => statusCode >= 200 && statusCode < 300;
 
-  Map<String, dynamic> get map => body is Map ? asMap(body) : <String, dynamic>{};
+  Map<String, dynamic> get map =>
+      body is Map ? asMap(body) : <String, dynamic>{};
 }
 
 class ApiClient {
@@ -64,15 +70,14 @@ class ApiClient {
     final uri = _uri(path, query);
     http.Response response;
     try {
-      response = await _http
-          .get(
-            uri,
-            headers: <String, String>{
-              ..._headers,
-              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-            },
-          )
-          .timeout(AppConfig.requestTimeout);
+      response = await _http.get(
+        uri,
+        headers: <String, String>{
+          ..._headers,
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+        },
+      ).timeout(AppConfig.requestTimeout);
     } on TimeoutException {
       throw ApiException('timeout: ${uri.path}');
     } catch (error) {
@@ -85,7 +90,8 @@ class ApiClient {
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
     } catch (_) {
-      throw ApiException('bad json: ${uri.path}', statusCode: response.statusCode);
+      throw ApiException('bad json: ${uri.path}',
+          statusCode: response.statusCode);
     }
   }
 
@@ -99,15 +105,14 @@ class ApiClient {
     final uri = _uri(path, query);
     http.Response response;
     try {
-      response = await _http
-          .get(
-            uri,
-            headers: <String, String>{
-              ..._headers,
-              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-            },
-          )
-          .timeout(AppConfig.requestTimeout);
+      response = await _http.get(
+        uri,
+        headers: <String, String>{
+          ..._headers,
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+        },
+      ).timeout(AppConfig.requestTimeout);
     } on TimeoutException {
       throw ApiException('timeout: ${uri.path}');
     } catch (_) {
@@ -119,7 +124,7 @@ class ApiClient {
     } catch (_) {
       decoded = null;
     }
-    return ApiResponse(response.statusCode, decoded);
+    return ApiResponse(response.statusCode, decoded, response.headers);
   }
 
   /// POST JSON and hand back the status with the decoded body. Only transport
@@ -138,7 +143,8 @@ class ApiClient {
             headers: <String, String>{
               ..._headers,
               'Content-Type': 'application/json',
-              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
             },
             body: jsonEncode(payload),
           )
@@ -174,7 +180,8 @@ class ApiClient {
             headers: <String, String>{
               ..._headers,
               'Content-Type': 'application/x-www-form-urlencoded',
-              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
             },
             body: fields,
           )
@@ -236,9 +243,11 @@ class ApiClient {
     );
     final body = response.map;
     if (body['success'] != true) {
-      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      final error =
+          body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
       throw ApiException(
-        asString(error['message'], asString(body['message'], 'comment rejected')),
+        asString(
+            error['message'], asString(body['message'], 'comment rejected')),
         statusCode: response.statusCode,
       );
     }
@@ -255,9 +264,12 @@ class ApiClient {
       token: token,
     );
     if (response.isOk && response.map['success'] != false) return;
-    final error = response.map['error'] is Map ? asMap(response.map['error']) : <String, dynamic>{};
+    final error = response.map['error'] is Map
+        ? asMap(response.map['error'])
+        : <String, dynamic>{};
     throw ApiException(
-      asString(error['message'], asString(response.map['message'], 'could not delete comment')),
+      asString(error['message'],
+          asString(response.map['message'], 'could not delete comment')),
       statusCode: response.statusCode,
     );
   }
@@ -296,10 +308,12 @@ class ApiClient {
     return ApiResponse(response.statusCode, decoded);
   }
 
-  Future<ApiResponse> deleteJson(String path, Map<String, dynamic> payload, {String? token}) =>
+  Future<ApiResponse> deleteJson(String path, Map<String, dynamic> payload,
+          {String? token}) =>
       _sendWith('DELETE', path, payload, token: token);
 
-  Future<ApiResponse> patchJson(String path, Map<String, dynamic> payload, {String? token}) =>
+  Future<ApiResponse> patchJson(String path, Map<String, dynamic> payload,
+          {String? token}) =>
       _sendWith('PATCH', path, payload, token: token);
 
   /// The visitor's saved series. Every call needs a token.
@@ -310,7 +324,8 @@ class ApiClient {
   }
 
   /// Saves a series. The site answers "added" or "already_favorite".
-  Future<String> addFavorite({required String token, required int seriesId}) async {
+  Future<String> addFavorite(
+      {required String token, required int seriesId}) async {
     final response = await postJson(
       'app/favorites.php',
       <String, dynamic>{'series_id': seriesId},
@@ -320,7 +335,8 @@ class ApiClient {
   }
 
   /// Removes a series. The site answers "removed" or "not_favorite".
-  Future<String> removeFavorite({required String token, required int seriesId}) async {
+  Future<String> removeFavorite(
+      {required String token, required int seriesId}) async {
     final response = await deleteJson(
       'app/favorites.php',
       <String, dynamic>{'series_id': seriesId},
@@ -335,9 +351,11 @@ class ApiClient {
       final status = asString(body['status']);
       return status.isEmpty ? fallback : status;
     }
-    final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+    final error =
+        body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
     throw ApiException(
-      asString(error['message'], asString(body['message'], 'favorites request failed')),
+      asString(error['message'],
+          asString(body['message'], 'favorites request failed')),
       statusCode: response.statusCode,
     );
   }
@@ -380,12 +398,15 @@ class ApiClient {
   }) async {
     final response = await postJson(
       'app/notifications.php?action=read',
-      all ? <String, dynamic>{'all': true} : <String, dynamic>{'ids': ids ?? const <int>[]},
+      all
+          ? <String, dynamic>{'all': true}
+          : <String, dynamic>{'ids': ids ?? const <int>[]},
       token: token,
     );
     final body = response.map;
     if (!response.isOk || body['success'] == false) {
-      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      final error =
+          body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
       throw ApiException(
         asString(error['message'], 'could not mark notifications read'),
         statusCode: response.statusCode,
@@ -418,7 +439,8 @@ class ApiClient {
     );
     final body = response.map;
     if (!response.isOk || body['success'] == false) {
-      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      final error =
+          body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
       throw ApiException(
         asString(error['message'], 'could not update notification settings'),
         statusCode: response.statusCode,
@@ -447,7 +469,8 @@ class ApiClient {
     }
     http.Response response;
     try {
-      final streamed = await _http.send(request).timeout(AppConfig.uploadTimeout);
+      final streamed =
+          await _http.send(request).timeout(AppConfig.uploadTimeout);
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw ApiException('timeout: ${request.url.path}');
@@ -492,7 +515,8 @@ class ApiClient {
     );
     final body = response.map;
     if (!response.isOk || body['success'] == false) {
-      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      final error =
+          body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
       throw ApiException(
         asString(error['message'], 'could not save your profile'),
         statusCode: response.statusCode,
@@ -520,7 +544,8 @@ class ApiClient {
     );
     final body = response.map;
     if (!response.isOk || body['success'] == false) {
-      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+      final error =
+          body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
       throw ApiException(
         asString(error['message'], 'could not change your PIN'),
         statusCode: response.statusCode,
@@ -539,10 +564,12 @@ class ApiClient {
     final request = http.MultipartRequest('POST', _uri('app/avatar.php'))
       ..headers['Authorization'] = 'Bearer $token'
       ..headers['Accept'] = 'application/json'
-      ..files.add(http.MultipartFile.fromBytes('avatar', bytes, filename: filename));
+      ..files.add(
+          http.MultipartFile.fromBytes('avatar', bytes, filename: filename));
     http.Response response;
     try {
-      final streamed = await _http.send(request).timeout(AppConfig.uploadTimeout);
+      final streamed =
+          await _http.send(request).timeout(AppConfig.uploadTimeout);
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw ApiException('timeout: avatar upload');
@@ -556,8 +583,11 @@ class ApiClient {
       decoded = null;
     }
     final body = decoded is Map ? asMap(decoded) : <String, dynamic>{};
-    if (response.statusCode < 200 || response.statusCode >= 300 || body['success'] == false) {
-      final error = body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        body['success'] == false) {
+      final error =
+          body['error'] is Map ? asMap(body['error']) : <String, dynamic>{};
       throw ApiException(
         asString(error['message'], 'could not upload the picture'),
         statusCode: response.statusCode,
@@ -581,7 +611,8 @@ class ApiClient {
 
   /// All episodes of one series (`?series_id=`), ordered by episode number.
   Future<List<Episode>> fetchSeriesEpisodes(int seriesId) async {
-    final data = await _getJson('get-series.php', <String, String>{'series_id': '$seriesId'});
+    final data = await _getJson(
+        'get-series.php', <String, String>{'series_id': '$seriesId'});
     final payload = data is Map ? data['data'] : data;
     final episodes = asMapList(payload).map(Episode.fromJson).toList();
     episodes.sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
@@ -590,17 +621,20 @@ class ApiClient {
 
   /// Series plus its episodes (`?id=`, note the different parameter name).
   Future<SeriesDetail> fetchSeriesDetail(int seriesId) async {
-    final data = await _getJson('get-series-details.php', <String, String>{'id': '$seriesId'});
+    final data = await _getJson(
+        'get-series-details.php', <String, String>{'id': '$seriesId'});
     final payload = data is Map ? data['data'] : null;
     if (payload is! Map) throw ApiException('unexpected series payload');
     final detail = SeriesDetail.fromJson(asMap(payload));
-    final episodes = detail.episodes..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+    final episodes = detail.episodes
+      ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
     return SeriesDetail(series: detail.series, episodes: episodes);
   }
 
   /// One episode by id.
   Future<Episode?> fetchEpisode(int episodeId) async {
-    final data = await _getJson('get-series.php', <String, String>{'id': '$episodeId'});
+    final data =
+        await _getJson('get-series.php', <String, String>{'id': '$episodeId'});
     final payload = data is Map ? data['data'] : data;
     final list = asMapList(payload);
     if (list.isEmpty) return null;
@@ -615,7 +649,9 @@ class ApiClient {
     int perPage = 20,
   }) async {
     final query = <String, String>{'page': '$page', 'per_page': '$perPage'};
-    if (category != null && category.trim().isNotEmpty) query['category'] = category.trim();
+    if (category != null && category.trim().isNotEmpty) {
+      query['category'] = category.trim();
+    }
     if (sort != null && sort.trim().isNotEmpty) query['sort'] = sort.trim();
     final data = await _getJson('app/series.php', query);
     if (data is! Map) throw ApiException('unexpected catalogue payload');
@@ -625,7 +661,8 @@ class ApiClient {
   Future<List<SearchResultItem>> search(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return <SearchResultItem>[];
-    final data = await _getJson('search-api.php', <String, String>{'q': trimmed});
+    final data =
+        await _getJson('search-api.php', <String, String>{'q': trimmed});
     final payload = data is Map ? data['results'] : data;
     return asMapList(payload).map(SearchResultItem.fromJson).toList();
   }
@@ -633,7 +670,8 @@ class ApiClient {
   Future<List<SearchResultItem>> suggest(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return <SearchResultItem>[];
-    final data = await _getJson('search-suggest.php', <String, String>{'q': trimmed});
+    final data =
+        await _getJson('search-suggest.php', <String, String>{'q': trimmed});
     final payload = data is Map ? data['results'] : data;
     return asMapList(payload).map(SearchResultItem.fromJson).toList();
   }
@@ -645,7 +683,8 @@ class ApiClient {
     dynamic payload = data;
     if (data is Map) {
       final inner = data['data'];
-      payload = inner is Map ? (inner['items'] ?? inner) : (data['items'] ?? inner);
+      payload =
+          inner is Map ? (inner['items'] ?? inner) : (data['items'] ?? inner);
     }
     final ads = asMapList(payload).map(Ad.fromJson).toList();
     return ads.where((ad) => ad.imageUrl != null).toList();
